@@ -17,4 +17,4 @@
 4. [High-level design](design/04-high-level-design.md)
 5. [Deep dives](design/05-deep-dives.md)
 
-Source: TODO(topic): link. These docs are our own summary and notes, not a copy.
+Source: [Hello Interview, Design a Messaging App Like WhatsApp](https://www.hellointerview.com/learn/system-design/problem-breakdowns/whatsapp). These docs are our own summary and notes, not a copy.

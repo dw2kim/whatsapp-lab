@@ -5,10 +5,11 @@ Guidance for Claude (and humans) working in this repo.
 ## What this repo is
 
 A **learning lab**, not a product. It answers one question:
-TODO(topic): *the hard question in one line* (Ticketmaster: "many people, few items, the same
-moment - how do you never sell the same ticket twice?").
+*many users, many devices, flaky networks, many servers - how does every message reach every
+recipient, even one who was offline when it was sent?*
 
-The design follows TODO(topic): *source, e.g. the Hello Interview "Design X" breakdown + link*.
+The design follows the Hello Interview "Design a Messaging App Like WhatsApp" breakdown:
+https://www.hellointerview.com/learn/system-design/problem-breakdowns/whatsapp
 The original (e.g. a PDF export) is kept locally in `source/`, which is
 git-ignored: **never commit it or copy it**. Our own summary of that design lives in
 [`docs/design/`](docs/design/) and is the **source of truth** for what we build. If code and design disagree, fix one of them in the same change and
@@ -31,8 +32,10 @@ The mapping from lab steps to these stages is in `docs/design/00-approach.md`.
 
 ## The invariant
 
-TODO(topic): **the one property every step must keep true** (Ticketmaster: "A ticket is sold
-at most once"), or demonstrably break on purpose in the "break it" step. PostgreSQL is the
+**A message the server answered SUCCESS for is never lost: every recipient gets it, even if
+they were offline or their connection dropped (within 30 days).** Every step keeps this true,
+or demonstrably breaks it on purpose in a "break it" step. Duplicates are allowed (clients drop
+them by message id); order is best effort (server timestamp). PostgreSQL is the
 source of truth; anything in Redis is an optimization or short-lived state, never the record.
 
 ## How Daewon wants to work
@@ -69,15 +72,19 @@ source of truth; anything in Redis is an optimization or short-lived state, neve
   `docs/steps/_template.md`. Update the status column in `README.md`.
 - **Decisions get a short ADR** in `docs/decisions/` (template: `docs/decisions/_template.md`)
   when we pick between real alternatives.
-- **Keep vocabulary consistent** with the design docs. TODO(topic): list the entity names and
-  status values once they exist.
+- **Keep vocabulary consistent** with the design docs. Entities: user, chat, chat participant,
+  message, inbox entry, client. Delivery words: **stored** (committed, sender got SUCCESS),
+  **pushed** (written to a socket), **delivered** (client sent `ack`), **lost** (stored but
+  never delivered). Commands: `createChat`, `sendMessage`, `newMessage`, `chatUpdate`, `ack`.
 
 ## Scope
 
-In scope (above the line): TODO(topic).
+In scope (above the line): start a chat (2-100 participants), send and receive messages in
+real time, receive messages sent while offline (30 days).
 
-Out of scope unless a step says otherwise: TODO(topic), plus real payments, GDPR, backups,
-multi-region.
+Out of scope unless a step says otherwise: media attachments (notes only), calls, businesses,
+sign-up / login / profiles, end-to-end encryption, spam prevention, plus real payments, GDPR,
+backups, multi-region.
 
 Deploy (not a step): Render free plans (`render.yaml`, `docs/deploy.md`) or AWS with Terraform
 (`infra/aws/`, `docs/deploy-aws.md`). Same image and env vars (`DB_HOST`, `DB_PORT`,
@@ -92,7 +99,13 @@ state; do commit `.terraform.lock.hcl`. Never run load tests against the cloud.
 | Database | PostgreSQL 17 in Docker |
 | Cache / short-lived state | Redis 7 in Docker, memory only |
 | Services | Packages in **one** Spring Boot app (separate services only if a step needs it) |
-| TODO(topic) | add one row per design component as steps build or simplify it |
+| Chat Server (WebSockets) | Spring WebSocket handler in the one app; JSON commands (step 2) |
+| DynamoDB (Chat, ChatParticipant, Message, Inbox, Clients, LastSeen) | PostgreSQL tables with the same access paths |
+| Redis Pub/Sub, channel per user | Redis 7 pub/sub (step 5) |
+| Several chat servers | Two app instances on two ports (step 5) |
+| Sequence counter (Redis INCR) | Redis `INCR` (step 7) |
+| ZooKeeper / etcd, consistent hashing | Notes only |
+| Blob storage + pre-signed URLs, CDN | Notes only (media is below the line) |
 | API gateway / load balancer / CDN | Out of scope; mentioned in notes only |
 
 **Application:**
