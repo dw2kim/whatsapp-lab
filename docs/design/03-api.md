@@ -31,16 +31,27 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | Command | Body | Client replies | Requirement |
 | --- | --- | --- | --- |
 | `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` | `ack` (from step 4) | FR2, FR3 |
-| `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | `ack` (from step 4) | FR1 |
+| `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | nothing | FR1 |
 
-On connect, the server first pushes everything still waiting for this user (step 4), then live
-messages.
+`chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
+`chatUpdate` per chat the user is in, read from `chat_participant`. So a user who was offline
+when a chat was created still learns about it.
+
+On connect, in this order (step 4):
+
+1. Register the socket (from step 5: subscribe to the user's pub/sub channel).
+2. Send `chatUpdate` for each of the user's chats.
+3. Read the inbox and push everything still waiting.
+
+Registering first closes a gap: a message stored while we read the inbox is pushed live
+instead of waiting for the next reconnect. The price is that a message can come twice (live and
+from the inbox); clients drop duplicates by message id.
 
 ## Changes planned by later steps
 
 | Step | Change | Why |
 | --- | --- | --- |
-| 4 | Add `ack`; option B adds `sync {"afterSeq": N}` instead | Know what was really delivered |
+| 4 | Add `ack`; option B adds `sync {"chatId": 7, "afterSeq": N}` instead (one per chat) | Know what was really delivered |
 | 6 | Add `ping` / `pong` | Find dead connections in seconds |
 | 7 | `ping` carries the user's latest sequence number | Find messages pub/sub dropped |
 | 8 | `GET /ws?userId=alice&clientId=phone` | One user, several devices |

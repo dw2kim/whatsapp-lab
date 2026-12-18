@@ -44,8 +44,10 @@ Send:
 
 Reconnect:
 
-1. Read the user's inbox entries, load those messages, push them.
-2. Each `ack` deletes its inbox entry.
+1. Register the socket in the map first, so new messages are pushed live while we read.
+2. Read the user's inbox entries, load those messages, push them (a message may come twice;
+   clients drop duplicates by message id).
+3. Each `ack` deletes its inbox entry.
 
 Old inbox entries and messages expire after 30 days (TTL in the source; a scheduled delete for
 us).

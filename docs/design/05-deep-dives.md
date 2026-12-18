@@ -20,7 +20,11 @@ the sender was told `SUCCESS`.
 | --- | --- | --- |
 | Naive (step 2) | Push to live sockets only | Loses every message to an offline user |
 | A. Inbox + ack (the source) | Store the message and one inbox row per recipient in one transaction; delete the row on ack; push the inbox on reconnect | One extra write per recipient, one delete per ack; easy to reason about |
-| B. Sequence + cursor | Each message gets a sequence number per chat; the client remembers the last one it saw and asks `sync afterSeq=N` on reconnect | No per-recipient rows; but the client must store its cursor, and the server cannot tell when a message is delivered to everyone (harder to delete early) |
+| B. Sequence + cursor | Each message gets a sequence number per chat; per chat, the client keeps a cursor and on reconnect asks `sync {chatId, afterSeq: N}` for each chat | No per-recipient rows; but the client must store one cursor per chat, and the server cannot tell when a message is delivered to everyone (harder to delete early) |
+
+Option B's cursor is the **highest contiguous** sequence received, not the highest seen.
+Delivery may be out of order: if #5 arrives before #4 and the client saved 5, `afterSeq=5`
+would skip #4 forever. With "contiguous", the cursor stays at 3 until #4 arrives.
 
 **Measure:** messages stored (SUCCESS) vs messages received per recipient -> lost count (must
 be 0 for A and B), duplicates received, database writes per message, time to catch up after a
@@ -109,6 +113,10 @@ never gets it. A per-user inbox cannot track delivery per device.
 
 **Source's change:** a Clients table (max 3 per user); the inbox becomes per client; sending
 writes one inbox row per recipient client. Pub/sub stays per user.
+
+**Our addition:** the sender's *other* devices need the message too (Alice sends from her phone;
+her laptop must show it). So the inbox rows go to every client of every participant except the
+sending client, and the server also publishes to the sender's own channel.
 
 **Lab:** build it. **Measure:** a user with 2 clients, one offline -> both end with every
 message.
