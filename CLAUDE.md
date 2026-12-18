@@ -1,0 +1,127 @@
+# CLAUDE.md
+
+Guidance for Claude (and humans) working in this repo.
+
+## What this repo is
+
+A **learning lab**, not a product. It answers one question:
+TODO(topic): *the hard question in one line* (Ticketmaster: "many people, few items, the same
+moment - how do you never sell the same ticket twice?").
+
+The design follows TODO(topic): *source, e.g. the Hello Interview "Design X" breakdown + link*.
+The original (e.g. a PDF export) is kept locally in `source/`, which is
+git-ignored: **never commit it or copy it**. Our own summary of that design lives in
+[`docs/design/`](docs/design/) and is the **source of truth** for what we build. If code and design disagree, fix one of them in the same change and
+say which.
+
+## How the design is approached (the framework)
+
+Every piece of work follows the same order. Don't skip ahead.
+
+1. **Requirements** - functional ("users can...") and non-functional ("the system should..."),
+   top 3 only, the rest written down as *below the line*. -> `docs/design/01-requirements.md`
+2. **Core entities** - the nouns. -> `docs/design/02-core-entities.md`
+3. **API** - the smallest interface that meets the requirements. -> `docs/design/03-api.md`
+4. **High-level design** - satisfy each functional requirement one by one, simplest thing
+   that works. -> `docs/design/04-high-level-design.md`
+5. **Deep dives** - use the non-functional requirements to find what breaks, then compare
+   bad / good / great options with numbers. -> `docs/design/05-deep-dives.md`
+
+The mapping from lab steps to these stages is in `docs/design/00-approach.md`.
+
+## The invariant
+
+TODO(topic): **the one property every step must keep true** (Ticketmaster: "A ticket is sold
+at most once"), or demonstrably break on purpose in the "break it" step. PostgreSQL is the
+source of truth; anything in Redis is an optimization or short-lived state, never the record.
+
+## How Daewon wants to work
+
+- Slow and small: one idea per step. **Never start the next step unless asked.**
+- Short chat messages. No long walkthroughs unless asked.
+- Daewon runs things himself; give the exact commands. In step notes, "How to run it" says
+  for every command which terminal (Terminal 1 = app, Terminal 2 = the rest), which folder
+  and branch, and what output to expect. Run the steps yourself first so the expected
+  output is real. One command per code block. Exception: when a command must reach the app
+  on the host (e.g. k6 in Docker), put both variants in the same block, Mac first, each
+  under a comment: `# Mac` (`-e BASE_URL=http://host.docker.internal:8080`) and
+  `# Linux / Raspberry Pi` (`--network host`). Daewon sometimes runs steps on a Pi 5.
+- End every step with three bullets: "What to understand".
+- Step questions are **multiple choice** (A-D, one correct answer), never free-text. Each one
+  has a folded `<details>` "Answer" that names the correct letter and says why the others are
+  wrong.
+- Keep the app tiny: few tables, few endpoints, no login, no tenants.
+- Plain ASCII in docs; short sentences.
+- **Branch names say what the change is:** `step-NN-<slug>` for a step (e.g. `step-05-holds`),
+  `chore/<what>` or `fix/<what>` otherwise. Never a random name.
+- Never paste or commit secrets (access keys, passwords). Cloud costs: say the price first;
+  free plans by default.
+
+## How to work in this repo
+
+- **One idea per step.** A step adds the minimum code to show its idea. No speculative
+  features, no frameworks the step does not need.
+- **The user is learning.** Explain *why*, show the numbers, keep code short and readable.
+  Prefer a small script the user can run and read over a clever abstraction.
+- **Measure, don't claim.** Concurrency and speed claims need a load script and a result
+  table (e.g. "200 users, 20 items -> 20 sold, 180 rejected, p95 = ...").
+- **Every step ends with notes** in `docs/steps/step-NN-<slug>.md` using
+  `docs/steps/_template.md`. Update the status column in `README.md`.
+- **Decisions get a short ADR** in `docs/decisions/` (template: `docs/decisions/_template.md`)
+  when we pick between real alternatives.
+- **Keep vocabulary consistent** with the design docs. TODO(topic): list the entity names and
+  status values once they exist.
+
+## Scope
+
+In scope (above the line): TODO(topic).
+
+Out of scope unless a step says otherwise: TODO(topic), plus real payments, GDPR, backups,
+multi-region.
+
+Deploy (not a step): Render free plans (`render.yaml`, `docs/deploy.md`) or AWS with Terraform
+(`infra/aws/`, `docs/deploy-aws.md`). Same image and env vars (`DB_HOST`, `DB_PORT`,
+`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `REDIS_URL`, `PORT`) with laptop defaults. CI runs tests,
+the image build and `terraform validate` on every PR; keep it green. Never commit Terraform
+state; do commit `.terraform.lock.hcl`. Never run load tests against the cloud.
+
+## Tech stack
+
+| Design component | In this lab |
+| --- | --- |
+| Database | PostgreSQL 17 in Docker |
+| Cache / short-lived state | Redis 7 in Docker, memory only |
+| Services | Packages in **one** Spring Boot app (separate services only if a step needs it) |
+| TODO(topic) | add one row per design component as steps build or simplify it |
+| API gateway / load balancer / CDN | Out of scope; mentioned in notes only |
+
+**Application:**
+
+- **Java 25 (LTS) + Spring Boot 4.1.x** (Spring MVC), built with **Maven** and its wrapper.
+- **Plain SQL through `JdbcClient`, no JPA.** The SQL is the lesson, so keep it visible.
+  Keep transactions short and explicit with `@Transactional`; never hold one open across a
+  user's think time.
+- **Flyway** migrations in `src/main/resources/db/migration`; each step adds its own
+  `V<n>__<what>.sql` and never edits an old one.
+- **Spring Data Redis** when a step needs Redis.
+- **Tests:** JUnit 5 + Testcontainers (real Postgres/Redis). Concurrency tests assert the
+  invariant, not timings.
+- **Load tests:** k6 scripts in `load/`, run via Docker so nothing extra is installed.
+
+Layout: one package per service idea under `src/main/java/lab/`. The template's
+`StatusController` and `StatusTest` are placeholders; delete them in step 2.
+
+## Commands
+
+```bash
+docker compose up -d          # Postgres 17 :5432 (lab/lab/lab), Redis 7 :6379
+./mvnw spring-boot:run        # run the app on :8080
+./mvnw test                   # tests; start their own Postgres and Redis via Testcontainers
+docker compose down -v        # stop and wipe the database
+docker build -t lab .         # the image Render and AWS run
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/smoke.js   # Mac
+docker run --rm -i --network host grafana/k6 run - < load/smoke.js                                   # Linux / Raspberry Pi
+terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
+```
+
+Steps add their own commands here, one line each with a short comment.

@@ -1,0 +1,40 @@
+# Render "Blueprint": app + Postgres + Redis in one file. Guide: docs/deploy.md
+# Free plans: $0, with limits (the app sleeps when idle; free Postgres expires after ~30 days).
+# Rename "lab" to the topic (e.g. "chat") in all names below when you start.
+
+services:
+  - type: web
+    name: lab-app
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /actuator/health
+    autoDeploy: true            # every push to the main branch deploys
+    envVars:
+      - key: DB_HOST
+        fromDatabase: { name: lab-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: lab-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: lab-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: lab-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: lab-db, property: password }
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: lab-redis, property: connectionString }
+
+  - type: keyvalue
+    name: lab-redis
+    plan: free
+    region: oregon
+    ipAllowList: []             # empty = no access from the internet, only from the app
+    maxmemoryPolicy: noeviction # never silently drop keys to save memory
+
+databases:
+  - name: lab-db
+    databaseName: lab
+    user: lab
+    plan: free
+    region: oregon
+    ipAllowList: []             # empty = no access from the internet, only from the app

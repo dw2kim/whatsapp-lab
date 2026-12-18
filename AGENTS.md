@@ -1,0 +1,44 @@
+# AGENTS.md
+
+## Code Review Rules
+
+### Review Style
+
+- Preserve the native Codex PR review format and severity labels.
+- Prefer concise bullet points over paragraphs.
+- Structure findings around:
+  - Issue: What is wrong.
+  - Impact: What can happen.
+  - Fix: What should change.
+- Name the relevant method, variable, or SQL statement.
+- Keep findings concise, specific, and actionable.
+- Provide additional context only when necessary.
+- Preserve the built-in no-findings behavior.
+
+### Review Priorities
+
+1. Functional bugs and regressions.
+2. Security vulnerabilities.
+3. Race conditions and concurrency issues.
+4. Data integrity and consistency.
+5. Error handling and failure recovery.
+6. Performance and scalability.
+
+### Repository Rules
+
+- **Invariant:** TODO(topic): the invariant from `CLAUDE.md`
+  (Ticketmaster: "A ticket is sold at most once").
+- **PostgreSQL:** Source of truth. Redis holds only
+  cache or short-lived state.
+- **Transactions:** Stay short and never wait on
+  a user or a stream.
+- **Flyway:** Create new `V<n>__*.sql` files;
+  never modify existing migrations.
+- **Security:** No secrets in code, config, or docs.
+
+### Avoid
+
+- Generic advice, compliments, and repetition.
+- Cosmetic issues and subjective stylistic preferences.
+- Issues that can be enforced by a linter.
+- Unnecessary explanations and summaries.

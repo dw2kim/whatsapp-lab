@@ -1,0 +1,13 @@
+target/
+*.log
+.idea/
+*.iml
+.vscode/
+# Terraform: downloaded providers and local state (state holds resource details; never commit it)
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# The source design (e.g. a Hello Interview PDF) is someone else's content: keep it local only.
+source/*
+!source/README.md
