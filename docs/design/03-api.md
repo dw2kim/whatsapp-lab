@@ -1,15 +1,71 @@
 # 03: API
 
-The smallest interface that meets the functional requirements. One row per endpoint; later
-steps may change it (say which step and why).
+The smallest interface that meets the functional requirements. Later steps may change it (say
+which step and why).
 
-| Method | Path | Body / params | Returns | Requirement |
-| --- | --- | --- | --- | --- |
-| TODO(topic) | | | | FR1 |
+## Why a WebSocket, not REST
+
+Messages flow both ways, often and at any time: the server must push to the client without
+being asked. So, like the source, the client opens **one WebSocket** when the app starts and
+both sides send small JSON **commands** over it. (A custom protocol over TLS/TCP would also
+work; WebSocket is simpler to try.)
+
+Connection: `GET /ws?userId=alice` upgraded to a WebSocket. No login: the query parameter *is*
+the user (lab only).
+
+Every command is a JSON object with a `type`. Every command the server pushes gets an `ack`
+back from the client: that ack is what tells the server "delivered", not just "pushed".
+
+## Client -> server
+
+| Command | Body | Server replies | Requirement |
+| --- | --- | --- | --- |
+| `createChat` | `{"participants": ["bob","carol"], "name": "trip"}` | `{"chatId": 7}` | FR1 |
+| `sendMessage` | `{"chatId": 7, "body": "hi"}` | `{"status": "SUCCESS", "messageId": 42}` or `{"status": "FAILURE", "reason": "..."}` | FR2 |
+| `ack` | `{"messageId": 42}` | nothing | FR3 (step 4) |
+
+`SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
+
+## Server -> client
+
+| Command | Body | Client replies | Requirement |
+| --- | --- | --- | --- |
+| `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` | `ack` (from step 4) | FR2, FR3 |
+| `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | nothing | FR1 |
+
+`chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
+`chatUpdate` per chat the user is in, read from `chat_participant`. So a user who was offline
+when a chat was created still learns about it.
+
+On connect, in this order (step 4):
+
+1. Register the socket (from step 5: subscribe to the user's pub/sub channel).
+2. Send `chatUpdate` for each of the user's chats.
+3. Read the inbox and push everything still waiting.
+
+Registering first closes a gap: a message stored while we read the inbox is pushed live
+instead of waiting for the next reconnect. The price is that a message can come twice (live and
+from the inbox); clients drop duplicates by message id.
+
+## Changes planned by later steps
+
+| Step | Change | Why |
+| --- | --- | --- |
+| 4 | Add `ack`; option B adds `sync {"chatId": 7, "afterSeq": N}` instead (one per chat) | Know what was really delivered |
+| 6 | Add `ping` / `pong` | Find dead connections in seconds |
+| 7 | `ping` carries the user's latest sequence number | Find messages pub/sub dropped |
+| 8 | `GET /ws?userId=alice&clientId=phone` | One user, several devices |
+| 9 | Add `getLastSeen` / `lastSeen` | Last seen |
+
+Not built (source only): `modifyChatParticipants` (add / remove a user), and
+`getAttachmentTarget` (returns a pre-signed upload URL for media).
 
 ## Errors
 
-| Status | When |
+| Where | When |
 | --- | --- |
-| 404 | not found |
-| 409 | conflict with the invariant (e.g. already taken) |
+| Handshake 400 | `userId` missing |
+| `FAILURE` "chat not found" | `chatId` does not exist |
+| `FAILURE` "not a participant" | sender is not in the chat |
+| `FAILURE` "too many participants" | more than 100 |
+| Socket closed by server | bad JSON, or (step 6) no `pong` in time |

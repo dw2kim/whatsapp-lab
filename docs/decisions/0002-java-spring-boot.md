@@ -1,7 +1,7 @@
 # ADR-0002: Java 25 + Spring Boot 4.1, Maven, plain SQL, k6
 
 - **Status:** accepted (inherited from the template)
-- **Date:** TODO(topic)
+- **Date:** 2026-12-17
 - **Step:** 02
 
 ## Context

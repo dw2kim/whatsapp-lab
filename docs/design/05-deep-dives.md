@@ -1,20 +1,142 @@
 # 05: Deep dives
 
 Each deep dive starts from a non-functional requirement. Options are summarized in our own
-words from the source. In the lab we **run** them.
+words from the source. In the lab we **run** them where we can.
+
+Sections 1-2 are ours (the invariant, made concrete as a break-and-fix). Sections 3-8 follow
+the source's six deep dives.
 
 ---
 
-## Section 1: TODO(topic): the invariant under contention (steps 3-4)
+## Section 1: No message lost when the recipient is offline (steps 3-4)
 
-**Problem.** TODO(topic): what goes wrong when many users hit it at once.
+**Problem.** The naive server pushes to sockets in its memory and forgets. A recipient who is
+offline, or whose connection drops while messages are in flight, never gets them, even though
+the sender was told `SUCCESS`.
 
 **Options we will run and compare:**
 
 | Option | Idea | Trade-off |
 | --- | --- | --- |
-| TODO | | |
+| Naive (step 2) | Push to live sockets only | Loses every message to an offline user |
+| A. Inbox + ack (the source) | Store the message and one inbox row per recipient in one transaction; delete the row on ack; push the inbox on reconnect | One extra write per recipient, one delete per ack; easy to reason about |
+| B. Sequence + cursor | Each message gets a sequence number per chat; per chat, the client keeps a cursor and on reconnect asks `sync {chatId, afterSeq: N}` for each chat | No per-recipient rows; but the client must store one cursor per chat, and the server cannot tell when a message is delivered to everyone (harder to delete early) |
 
-**Measure:** TODO(topic): e.g. how many broke the invariant, rejected count, p50/p95.
+Option B's cursor is the **highest contiguous** sequence received, not the highest seen.
+Delivery may be out of order: if #5 arrives before #4 and the client saved 5, `afterSeq=5`
+would skip #4 forever. With "contiguous", the cursor stays at 3 until #4 arrives.
 
-**Lab result (step N):** filled in after the step, with the numbers.
+**Measure:** messages stored (SUCCESS) vs messages received per recipient -> lost count (must
+be 0 for A and B), duplicates received, database writes per message, time to catch up after a
+reconnect, p50/p95 delivery latency for online users.
+
+**Lab result (steps 3-4):** filled in after the steps, with the numbers.
+
+---
+
+## Section 2: Ordering (notes only, plus one rule)
+
+The source's answer: **do not** enforce send order. That needs waiting for late messages and a
+reorder buffer, and users prefer seeing new messages fast. Instead the server stamps each
+message with its receive time (servers in sync via NTP) and every client sorts by that stamp.
+All clients show the same order; now and then a message appears "above" a later one.
+
+Lab: `message.created_at` is set by the database, clients sort by it. No step.
+
+---
+
+## Section 3: Many chat servers (step 5)
+
+**Problem.** One server cannot hold 200M connections (the source: 1-2M per host, so hundreds of
+hosts). With many servers, sender and recipient are often on different hosts: the in-memory
+map on host 1 does not know host 2's sockets.
+
+| Option | Idea | Trade-off |
+| --- | --- | --- |
+| Bad: just add hosts behind a load balancer | Each host only knows its own sockets | Messages to users on another host are never pushed |
+| Bad: one Kafka topic per user | Server subscribes to the user's topic | Kafka is not built for a billion topics (about 50 KB each -> 50 TB+) |
+| Good: consistent hashing | User id decides the host; a registry (ZooKeeper / etcd) maps hash ranges to hosts; hosts call each other | Every host talks to every host; adding hosts means moving users without a thundering herd and double-sending during the move |
+| Great: Redis Pub/Sub | On connect, the host subscribes to channel `user:<id>`; to send, publish to each recipient's channel | At most once (a message with no subscriber is dropped), a few ms extra; fine because the inbox already holds it |
+
+Write path: store (durable) -> SUCCESS -> publish (best effort). If publish fails the message
+waits in the inbox.
+
+Channel per user vs per chat: per user fits WhatsApp (mostly 1:1, max 100 per chat). For big
+chats one could add a per-chat channel above a size threshold (say 25), publishing to both
+while servers subscribe.
+
+**Lab:** run two app instances; first naive (break), then Redis Pub/Sub (fix). Consistent
+hashing is notes only (needs a registry and host-to-host calls; too much for one step).
+**Measure:** lost count across hosts, p95 delivery latency with one host vs two plus pub/sub.
+
+---
+
+## Section 4: Dead WebSocket connections (step 6)
+
+**Problem.** On a bad network a socket can look open while nothing gets through. TCP keepalive
+may take minutes to notice. Meanwhile the user misses messages.
+
+| Option | Idea | Trade-off |
+| --- | --- | --- |
+| Bad: rely on TCP timeouts | Do nothing; the socket closes eventually, client reconnects | Minutes of silent loss of real time |
+| Good: ack timeout + retry | No ack in 0.5-2 s -> retry; after a few tries close the socket so the client reconnects and syncs | Only notices when there is something to send |
+| Great: application heartbeats | Server sends `ping` every 10-30 s; no `pong` in 5 s -> close | Detection bounded (10 s + 5 s = 15 s max); costs 20M ping/pong per second at 200M users, tiny messages |
+
+**Lab:** build heartbeats; a test client that stops answering. **Measure:** time from "client
+goes silent" to "server closes the socket", with and without heartbeats.
+
+---
+
+## Section 5: Pub/Sub dropped a message, client still connected (step 7)
+
+**Problem.** The message is safe in the inbox, but a connected client will not see it until it
+reconnects. How does it find out sooner?
+
+| Option | Idea | Trade-off |
+| --- | --- | --- |
+| Good: periodic polling | Client asks "anything for me?" every 30-60 s | Load grows with connected users (about 7M queries/s at 200M users, 30 s) |
+| Good: sequence per chat + gap detection | Client sees #5 after #3 -> asks for a resync | Only notices on the next message in that chat |
+| Great: sequence per user in the heartbeat | One counter per user (Redis `INCR`); each `ping` carries it; client behind -> sync | One more dependency (the counter); catches gaps in any chat within one heartbeat |
+
+In practice all three together: heartbeats for dead sockets, sequences for gaps, polling as
+the last backstop.
+
+**Lab:** build the sequence-in-heartbeat; drop pub/sub messages on purpose. **Measure:** time
+until the client has a dropped message, polling vs heartbeat sequence.
+
+---
+
+## Section 6: Several devices per user (step 8)
+
+**Problem.** The phone acked the message, so the inbox row is gone; the laptop that was off
+never gets it. A per-user inbox cannot track delivery per device.
+
+**Source's change:** a Clients table (max 3 per user); the inbox becomes per client; sending
+writes one inbox row per recipient client. Pub/sub stays per user.
+
+**Our addition:** the sender's *other* devices need the message too (Alice sends from her phone;
+her laptop must show it). So the inbox rows go to every client of every participant except the
+sending client, and the server also publishes to the sender's own channel.
+
+**Lab:** build it. **Measure:** a user with 2 clients, one offline -> both end with every
+message.
+
+---
+
+## Section 7: Last seen (step 9)
+
+| Option | Idea | Trade-off |
+| --- | --- | --- |
+| Bad: write on every heartbeat or message | `last_seen = now()` each time | Millions of writes/s for data that is stale at once |
+| Great: use the connections | Write only on disconnect (keep the newest: conditional update); ask the target's server via pub/sub if they are online now | Two answers may arrive at different times; a crashed server misses a disconnect (also write on connect to be safe) |
+
+**Lab:** built simpler: Postgres `update ... set last_seen = :t where last_seen < :t` on
+disconnect, plus "online" if the user has a live socket. **Measure:** writes per minute, naive
+vs on-disconnect, for the same 1,000 connected clients.
+
+---
+
+## Section 8: Media (notes only)
+
+See `04-high-level-design.md` section 4. Not built: needs blob storage and pre-signed URLs,
+which teach storage, not delivery.

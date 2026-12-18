@@ -26,8 +26,9 @@
 
 ### Repository Rules
 
-- **Invariant:** TODO(topic): the invariant from `CLAUDE.md`
-  (Ticketmaster: "A ticket is sold at most once").
+- **Invariant:** a message the server answered SUCCESS for is never
+  lost: it is stored (message + inbox rows committed) before SUCCESS,
+  and an inbox entry is deleted only after the client's `ack`.
 - **PostgreSQL:** Source of truth. Redis holds only
   cache or short-lived state.
 - **Transactions:** Stay short and never wait on
