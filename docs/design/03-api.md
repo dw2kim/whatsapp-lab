@@ -20,11 +20,15 @@ back from the client: that ack is what tells the server "delivered", not just "p
 
 | Command | Body | Server replies | Requirement |
 | --- | --- | --- | --- |
-| `createChat` | `{"participants": ["bob","carol"], "name": "trip"}` | `{"chatId": 7}` | FR1 |
+| `createChat` | `{"participants": ["bob","carol"], "name": "trip"}` | `{"status": "SUCCESS", "chatId": 7}` or `{"status": "FAILURE", "reason": "..."}` | FR1 |
 | `sendMessage` | `{"chatId": 7, "body": "hi"}` | `{"status": "SUCCESS", "messageId": 42}` or `{"status": "FAILURE", "reason": "..."}` | FR2 |
 | `ack` | `{"messageId": 42}` | nothing | FR3 (step 4) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
+
+A reply carries the `type` of the command it answers, e.g.
+`{"type": "sendMessage", "status": "SUCCESS", "messageId": 42}`, so the client can tell replies
+from pushes. The creator is in the chat too: `participants` lists the others (step 2).
 
 ## Server -> client
 
