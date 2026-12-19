@@ -4,9 +4,63 @@ The nouns of the system, and the fields that matter for the hard parts.
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| TODO(topic) | | |
+| User | `id` | Just an id. No profile, no login. |
+| Chat | `id`, `name`, `created_at` | 2 to 100 participants. 1:1 is a chat of 2. |
+| ChatParticipant | `chat_id`, `user_id` | Who is in a chat. Must answer both "who is in chat X?" and "which chats is user Y in?". |
+| Message | `id`, `chat_id`, `sender_id`, `body`, `created_at` | `created_at` is stamped by the server; it is the display order. |
+| InboxEntry | `user_id`, `message_id`, `created_at` | "This message is not yet delivered to this user." Deleted when the client acks. Added in step 4. |
+| Client | `id`, `user_id` | One device of a user (phone, laptop). Max 3 per user. Added in step 8; the inbox then becomes per client. |
+
+Delivery words (use these everywhere):
+
+- **stored**: the message row and its inbox entries are committed. Only then does the sender
+  get `SUCCESS`.
+- **pushed**: the server wrote `newMessage` to a recipient's WebSocket. Pushed is not
+  delivered: the socket may be dead.
+- **delivered**: the recipient's client sent `ack` for that message id. Only now may the inbox
+  entry be deleted.
+- **lost**: stored, but some recipient never gets it. The invariant says this never happens.
 
 ## Data model (first version)
 
-TODO(topic): the tables step 2 creates (`V1__...sql`), with the columns the invariant depends
-on. Status values and their meaning, if any.
+The source uses DynamoDB (Chat by id; ChatParticipant keyed by chat, with a secondary index by
+user; Inbox keyed by user). We use PostgreSQL with the same access paths.
+
+Step 2 (`V1__chat.sql`) creates:
+
+```sql
+create table chat (
+  id          bigserial primary key,
+  name        text not null,
+  created_at  timestamptz not null default now()
+);
+
+create table chat_participant (
+  chat_id  bigint not null references chat(id),
+  user_id  text   not null,
+  primary key (chat_id, user_id)            -- "who is in chat X?"
+);
+create index on chat_participant (user_id);  -- "which chats is user Y in?" (the source's GSI)
+
+create table message (
+  id          bigserial primary key,
+  chat_id     bigint not null references chat(id),
+  sender_id   text   not null,
+  body        text   not null,
+  created_at  timestamptz not null default now()
+);
+```
+
+Step 4 adds the table the invariant depends on (one fix option; the other uses a cursor):
+
+```sql
+create table inbox_entry (
+  user_id     text   not null,
+  message_id  bigint not null references message(id),
+  created_at  timestamptz not null default now(),
+  primary key (user_id, message_id)
+);
+```
+
+No status column: a row in `inbox_entry` *is* the status "not delivered yet". Exact columns
+are decided in the step that adds them.

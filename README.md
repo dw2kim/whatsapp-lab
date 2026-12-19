@@ -1,25 +1,34 @@
-# System design lab (template)
+# WhatsApp lab
 
-A starting point for learning one system design topic by **building and measuring it**, step
-by step: the paper design first, then a naive app, then break it under load, then fix it
-several ways and compare the numbers.
+Learning "Design WhatsApp" by **building and measuring it**, step by step: the paper design
+first, then a naive chat server, then break it, then fix it several ways and compare the
+numbers.
 
-Made from [ticketmaster-lab](https://github.com/dw2kim/ticketmaster-lab), with the
-Ticketmaster parts taken out. Same method, same stack, same docs layout.
+**The question:** many users, many devices, flaky networks, many servers - how does every
+message reach every recipient, even one who was offline when it was sent?
 
-> **New topic?** Click **Use this template** on GitHub, then follow [`KICKOFF.md`](KICKOFF.md).
+**The invariant:** a message the server answered SUCCESS for is never lost.
+
+Design source: [Hello Interview, Design a Messaging App Like WhatsApp](https://www.hellointerview.com/learn/system-design/problem-breakdowns/whatsapp),
+summarized in our own words in [`docs/design/`](docs/design/). Made from the system design lab
+template (see [`KICKOFF.md`](KICKOFF.md)).
 
 ## Steps
 
-TODO(topic): fill in at step 1. The usual arc:
-
 | # | Step | You do | Status |
 | --- | --- | --- | --- |
-| 1 | The problem, on paper (no code) | Read, answer 3 questions | To do |
-| 2 | The naive app | Use it once: it works | To do |
-| 3 | Break it | Run the load test, count what went wrong | To do |
-| 4 | Fix it two or three ways, compare the numbers | Run each fix, read the table | To do |
-| 5+ | Deep dives, one per non-functional requirement | | To do |
+| 1 | [The problem, on paper (no code)](docs/steps/step-01-the-problem.md) | Read, answer 3 questions | Done |
+| 2 | The naive chat server: WebSocket, one host, in-memory socket map | Chat between two terminals: it works | To do |
+| 3 | Break it: offline users lose messages | Run the load test, count lost messages | To do |
+| 4 | Fix it two ways: inbox + ack vs sequence cursor | Run each fix, read the table | To do |
+| 5 | Two servers: break it, then fix with Redis Pub/Sub | Count lost messages, compare p95 | To do |
+| 6 | Dead connections: heartbeats | Time to detect a silent client | To do |
+| 7 | Dropped pub/sub messages: sequence in the heartbeat | Time to recover, polling vs heartbeat | To do |
+| 8 | Several devices per user | One device offline, both catch up | To do |
+| 9 | Last seen | Writes per minute, naive vs on-disconnect | To do |
+
+Not built (notes only): media and blob storage, consistent hashing, Kafka per user. Why, per
+item: [`docs/design/00-approach.md`](docs/design/00-approach.md).
 
 Each step: one idea, short notes in `docs/steps/`, and three "what to understand" bullets.
 
@@ -27,7 +36,7 @@ Each step: one idea, short notes in `docs/steps/`, and three "what to understand
 
 | Piece | Where |
 | --- | --- |
-| The framework (requirements, entities, API, high-level design, deep dives) | [`docs/design/`](docs/design/) (empty skeletons) |
+| The framework (requirements, entities, API, high-level design, deep dives) | [`docs/design/`](docs/design/) (filled at step 1) |
 | Working rules for Claude and humans | [`CLAUDE.md`](CLAUDE.md) |
 | Code review rules for Codex | [`AGENTS.md`](AGENTS.md) |
 | Step and decision templates | [`docs/steps/_template.md`](docs/steps/_template.md), [`docs/decisions/_template.md`](docs/decisions/_template.md) |
