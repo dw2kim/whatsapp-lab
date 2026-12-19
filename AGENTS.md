@@ -27,7 +27,8 @@
 ### Repository Rules
 
 - **Invariant:** a message the server answered SUCCESS for is never
-  lost: it is stored (message + inbox rows committed) before SUCCESS,
+  lost (within 30 days; undelivered messages older than that may be
+  deleted): it is stored (message + inbox rows committed) before SUCCESS,
   and an inbox entry is deleted only after the client's `ack`.
 - **PostgreSQL:** Source of truth. Redis holds only
   cache or short-lived state.
