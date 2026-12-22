@@ -47,7 +47,9 @@ class Sockets {
         try {
             session.sendMessage(new TextMessage(json));
             return true;
-        } catch (IOException | IllegalStateException e) {
+        } catch (IOException | RuntimeException e) {
+            // RuntimeException covers SessionLimitExceededException (the decorator's buffer
+            // or send time limit). Not catching it would close the *sender's* socket.
             log.warn("push to {} failed: {}", userId, e.toString());
             return false;
         }
