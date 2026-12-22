@@ -30,6 +30,8 @@
   lost (within 30 days; undelivered messages older than that may be
   deleted): it is stored (message + inbox rows committed) before SUCCESS,
   and an inbox entry is deleted only after the client's `ack`.
+  Exception: steps 2-3 knowingly lack the inbox (step 2 builds the
+  naive server, step 3 measures the loss); step 4 restores it.
 - **PostgreSQL:** Source of truth. Redis holds only
   cache or short-lived state.
 - **Transactions:** Stay short and never wait on

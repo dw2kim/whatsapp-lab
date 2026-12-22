@@ -9,6 +9,6 @@ const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 export const options = { vus: 20, duration: '10s' };
 
 export default function () {
-  const res = http.get(`${BASE}/status`);
+  const res = http.get(`${BASE}/actuator/health`);
   check(res, { 'status 200': (r) => r.status === 200 });
 }

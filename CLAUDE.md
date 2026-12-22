@@ -34,9 +34,11 @@ The mapping from lab steps to these stages is in `docs/design/00-approach.md`.
 
 **A message the server answered SUCCESS for is never lost: every recipient gets it, even if
 they were offline or their connection dropped (within 30 days).** Every step keeps this true,
-or demonstrably breaks it on purpose in a "break it" step. Duplicates are allowed (clients drop
-them by message id); order is best effort (server timestamp). PostgreSQL is the
-source of truth; anything in Redis is an optimization or short-lived state, never the record.
+or demonstrably breaks it on purpose in a "break it" step. Exception: steps 2-3 knowingly
+lack the inbox (step 2 builds the naive server, step 3 measures the loss); step 4 restores
+the invariant. Duplicates are allowed (clients drop them by message id); order is best
+effort (server timestamp). PostgreSQL is the source of truth; anything in Redis is an
+optimization or short-lived state, never the record.
 
 ## How Daewon wants to work
 
@@ -121,8 +123,7 @@ state; do commit `.terraform.lock.hcl`. Never run load tests against the cloud.
   invariant, not timings.
 - **Load tests:** k6 scripts in `load/`, run via Docker so nothing extra is installed.
 
-Layout: one package per service idea under `src/main/java/lab/`. The template's
-`StatusController` and `StatusTest` are placeholders; delete them in step 2.
+Layout: one package per service idea under `src/main/java/lab/` (step 2: `lab.chat`).
 
 ## Commands
 
@@ -134,6 +135,8 @@ docker compose down -v        # stop and wipe the database
 docker build -t lab .         # the image Render and AWS run
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/smoke.js   # Mac
 docker run --rm -i --network host grafana/k6 run - < load/smoke.js                                   # Linux / Raspberry Pi
+java client/ChatClient.java alice   # step 2: terminal chat client; type JSON commands
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js   # step 2: 200 users chat (Mac; Linux: --network host)
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 
