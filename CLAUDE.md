@@ -137,6 +137,7 @@ docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run -
 docker run --rm -i --network host grafana/k6 run - < load/smoke.js                                   # Linux / Raspberry Pi
 java client/ChatClient.java alice   # step 2: terminal chat client; type JSON commands
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js   # step 2: 200 users chat (Mac; Linux: --network host)
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/offline.js   # step 3: flaky recipients, count lost (Mac; Linux: --network host)
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

@@ -30,7 +30,15 @@ would skip #4 forever. With "contiguous", the cursor stays at 3 until #4 arrives
 be 0 for A and B), duplicates received, database writes per message, time to catch up after a
 reconnect, p50/p95 delivery latency for online users.
 
-**Lab result (steps 3-4):** filled in after the steps, with the numbers.
+**Lab result (steps 3-4):**
+
+| Option | Recipient offline | Stored | Received | Lost | Step |
+| --- | --- | --- | --- | --- | --- |
+| Naive | 0 % | 4000 | 4000 | 0 | 3 |
+| Naive | 50 % (2 s on / 2 s off) | 4000 | 1986 | 2014 (50.4 %) | 3 |
+| Naive | 75 % (2 s on / 6 s off) | 4000 | 1008 | 2992 (74.8 %) | 3 |
+
+Naive loss equals the share of time the recipient is offline. Options A and B: step 4.
 
 ---
 
