@@ -6,6 +6,9 @@
 per recipient until they `ack` (A), or a number per message so the client can ask "what comes
 after #N?" (B).
 
+**Where the options come from:** A is the source's design. B is our addition, to have something
+to compare A with; the source uses sequence numbers only to spot dropped pub/sub messages (step 7).
+
 ## What we built
 
 - `V2__inbox_and_seq.sql`: table `inbox_entry` (A); `chat.last_seq` and `message.seq` (B).

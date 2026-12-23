@@ -9,6 +9,7 @@
 Step 3 showed the naive server loses every message sent while the recipient is offline (50 %
 offline -> 50 % lost). The invariant needs the server to remember who still needs what
 (`docs/design/05-deep-dives.md` section 1). Step 4 built two ways to do it.
+A is the source's design; B is our addition, for comparison.
 
 ## Options
 
