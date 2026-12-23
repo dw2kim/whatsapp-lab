@@ -72,6 +72,28 @@ class ChatServerTest {
                 .query(String.class).single()).isEqualTo("hi");
     }
 
+    /**
+     * Step 3, the break, on purpose: SUCCESS, row committed, and still lost. Bob was offline
+     * at send time, and nothing is sent to him when he connects. Step 4 flips this test.
+     */
+    @Test
+    void offlineRecipientNeverGetsTheMessage() throws Exception {
+        Client alice = connect("t4-alice");
+
+        alice.send("{\"type\":\"createChat\",\"participants\":[\"t4-bob\"],\"name\":\"trip\"}");
+        long chatId = alice.next().get("chatId").asLong();
+
+        alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"see you at 8\"}");
+        JsonNode stored = alice.next();
+        assertThat(stored.get("status").asString()).isEqualTo("SUCCESS");
+        long messageId = stored.get("messageId").asLong();
+        assertThat(db.sql("select count(*) from message where id = ?").param(messageId)
+                .query(Long.class).single()).isEqualTo(1);
+
+        Client bob = connect("t4-bob");
+        assertThat(bob.inbox.poll(1, TimeUnit.SECONDS)).as("anything for bob on connect").isNull();
+    }
+
     @Test
     void outsidersAndUnknownChatsGetFailure() throws Exception {
         Client alice = connect("t2-alice");

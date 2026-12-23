@@ -19,7 +19,7 @@ template (see [`KICKOFF.md`](KICKOFF.md)).
 | --- | --- | --- | --- |
 | 1 | [The problem, on paper (no code)](docs/steps/step-01-the-problem.md) | Read, answer 3 questions | Done |
 | 2 | [The naive chat server: WebSocket, one host, in-memory socket map](docs/steps/step-02-naive-chat-server.md) | Chat between two terminals: it works | Done |
-| 3 | Break it: offline users lose messages | Run the load test, count lost messages | To do |
+| 3 | [Break it: offline users lose messages](docs/steps/step-03-offline-loss.md) | Run the load test, count lost messages | Done |
 | 4 | Fix it two ways: inbox + ack vs sequence cursor | Run each fix, read the table | To do |
 | 5 | Two servers: break it, then fix with Redis Pub/Sub | Count lost messages, compare p95 | To do |
 | 6 | Dead connections: heartbeats | Time to detect a silent client | To do |
