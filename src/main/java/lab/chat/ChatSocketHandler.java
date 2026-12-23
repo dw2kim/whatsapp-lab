@@ -39,14 +39,30 @@ class ChatSocketHandler extends TextWebSocketHandler {
     }
 
     @Override
-    public void afterConnectionEstablished(WebSocketSession session) {
+    public void afterConnectionEstablished(WebSocketSession session) throws IOException {
         // A raw session must not be written by two threads at once. Alice's reply and Bob's
         // push to Alice can happen together, so every write goes through this decorator.
         var out = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);
         session.getAttributes().put(OUT, out);
         String userId = userId(session);
+        // Register first: a message stored while we read the inbox below is then pushed live
+        // instead of waiting for the next reconnect. It may come twice; clients drop
+        // duplicates by message id.
         sockets.register(userId, out);
-        log.info("{} connected (online: {})", userId, sockets.online());
+
+        // Every chat the user is in, so a user who was offline when it was created learns
+        // about it (and, with DELIVERY=cursor, knows which chats to sync).
+        for (ChatStore.NewChat chat : store.chatsOf(userId)) {
+            out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.ChatUpdate(chat))));
+        }
+        int waiting = 0;
+        if (store.delivery() == Delivery.INBOX) {
+            for (ChatStore.StoredMessage m : store.inbox(userId)) {
+                out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.NewMessage(m))));
+                waiting++;
+            }
+        }
+        log.info("{} connected (online: {}, pushed from inbox: {})", userId, sockets.online(), waiting);
     }
 
     @Override
@@ -69,6 +85,8 @@ class ChatSocketHandler extends TextWebSocketHandler {
         switch (type) {
             case "createChat" -> createChat(session, cmd);
             case "sendMessage" -> sendMessage(session, cmd);
+            case "ack" -> ack(session, cmd);
+            case "sync" -> sync(session, cmd);
             default -> session.close(CloseStatus.BAD_DATA.withReason("unknown command: " + type));
         }
     }
@@ -105,7 +123,8 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
         reply(session, new Protocol.MessageStored(m.messageId()));
 
-        // The naive part: push to whoever is online right now, and that is all.
+        // Push to whoever is online right now. Best effort in every mode: with inbox or cursor
+        // the message is also remembered, so a failed push is caught up on reconnect.
         String push = json.writeValueAsString(new Protocol.NewMessage(m));
         List<String> pushed = new ArrayList<>();
         List<String> notOnline = new ArrayList<>();
@@ -115,6 +134,31 @@ class ChatSocketHandler extends TextWebSocketHandler {
             }
         }
         log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), userId, pushed, notOnline);
+    }
+
+    /** Option A: the client has the message; its inbox row can go. Ignored in other modes. */
+    private void ack(WebSocketSession session, Protocol.Command cmd) {
+        if (store.delivery() == Delivery.INBOX && cmd.messageId() != null) {
+            store.ack(userId(session), cmd.messageId());
+        }
+    }
+
+    /** Option B: push every message of the chat after the client's cursor, in seq order. */
+    private void sync(WebSocketSession session, Protocol.Command cmd) throws IOException {
+        if (store.delivery() != Delivery.CURSOR) {
+            reply(session, new Protocol.Failed("sync", "sync needs DELIVERY=cursor"));
+            return;
+        }
+        List<ChatStore.StoredMessage> missed;
+        try {
+            missed = store.messagesAfter(userId(session), cmd.chatId(), cmd.afterSeq());
+        } catch (ChatStore.Failure f) {
+            reply(session, new Protocol.Failed("sync", f.getMessage()));
+            return;
+        }
+        for (ChatStore.StoredMessage m : missed) {
+            reply(session, new Protocol.NewMessage(m));
+        }
     }
 
     private void reply(WebSocketSession session, Object body) throws IOException {

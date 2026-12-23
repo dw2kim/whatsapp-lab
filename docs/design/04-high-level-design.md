@@ -49,6 +49,10 @@ Reconnect:
    clients drop duplicates by message id).
 3. Each `ack` deletes its inbox entry.
 
+Lab (step 4): built as described, plus a `chatUpdate` per chat on connect. Option B (a
+sequence number per chat and a client cursor) is built next to it for comparison; see
+`05-deep-dives.md` section 1 and ADR-0003.
+
 Old inbox entries and messages expire after 30 days (TTL in the source; a scheduled delete for
 us).
 

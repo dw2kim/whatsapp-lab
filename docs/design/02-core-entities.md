@@ -62,5 +62,15 @@ create table inbox_entry (
 );
 ```
 
-No status column: a row in `inbox_entry` *is* the status "not delivered yet". Exact columns
-are decided in the step that adds them.
+No status column: a row in `inbox_entry` *is* the status "not delivered yet".
+
+Step 4 (`V2__inbox_and_seq.sql`) adds exactly that table (option A), and for option B a
+counter per chat and a number per message:
+
+```sql
+alter table chat add column last_seq bigint not null default 0;
+alter table message add column seq bigint;          -- null unless DELIVERY=cursor
+create unique index on message (chat_id, seq);
+```
+
+The app uses one of the two, set by `DELIVERY` (`inbox` by default).

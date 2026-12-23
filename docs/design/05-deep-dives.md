@@ -38,7 +38,17 @@ reconnect, p50/p95 delivery latency for online users.
 | Naive | 50 % (2 s on / 2 s off) | 4000 | 1986 | 2014 (50.4 %) | 3 |
 | Naive | 75 % (2 s on / 6 s off) | 4000 | 1008 | 2992 (74.8 %) | 3 |
 
-Naive loss equals the share of time the recipient is offline. Options A and B: step 4.
+Naive loss equals the share of time the recipient is offline. Step 4 (`load/offline.js`, 200
+users, recipients come back online at the end; `DELIVERY` = server mode):
+
+| Option | Recipient offline | Stored | Received | Lost | Duplicates | Catch-up p95 | Row writes per message |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Naive | 50 % / 75 % | 4000 | 2051 / 1015 | 1949 / 2985 | 0 | - | 1 insert |
+| A. Inbox + ack | 50 % / 75 % | 4000 | 4000 / 4000 | 0 / 0 | 18 / 14 | 15 ms / 10 ms | 2 inserts + 1 delete |
+| B. Seq + cursor | 50 % / 75 % | 4000 | 4000 / 4000 | 0 / 0 | 8 / 7 | 10 ms / 12 ms | 1 insert + 1 update |
+
+Online users (nobody offline), p95 delivery, warm runs: naive 15-16 ms, A 21-29 ms, B
+14-16 ms. Both fixes keep the invariant. We keep A as the default (ADR-0003).
 
 ---
 
