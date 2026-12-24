@@ -1,0 +1,108 @@
+package lab.chat;
+
+import java.nio.charset.StandardCharsets;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.data.redis.connection.Message;
+import org.springframework.data.redis.connection.MessageListener;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.WebSocketSession;
+
+import jakarta.annotation.PreDestroy;
+
+/**
+ * ROUTE=pubsub: one Redis channel per user, "user:bob". The server holding bob's socket
+ * subscribes to it; whoever has a message for bob publishes to it. No server needs to know
+ * where bob is.
+ *
+ * Redis keeps nothing: no subscriber, or Redis down, and the push is gone. That is fine
+ * because the inbox (Postgres) still has the message.
+ */
+@Component
+@ConditionalOnProperty(name = "lab.route", havingValue = "pubsub")
+class PubSubRouter implements Router, MessageListener {
+
+    private static final Logger log = LoggerFactory.getLogger(PubSubRouter.class);
+    private static final String PREFIX = "user:";
+
+    private final Sockets sockets;
+    private final StringRedisTemplate redis;
+    private final RedisMessageListenerContainer subscriptions = new RedisMessageListenerContainer();
+
+    PubSubRouter(Sockets sockets, StringRedisTemplate redis, RedisConnectionFactory connections) {
+        this.sockets = sockets;
+        this.redis = redis;
+        // One virtual thread per message, so one slow client does not hold up the others.
+        // Two quick messages may swap places: order is best effort, clients sort by createdAt.
+        var threads = new SimpleAsyncTaskExecutor("pubsub-");
+        threads.setVirtualThreads(true);
+        subscriptions.setTaskExecutor(threads);
+        subscriptions.setConnectionFactory(connections);
+        subscriptions.afterPropertiesSet();
+        // Never published to. It keeps the subscription connection open when nobody is online;
+        // otherwise the first users to connect at the same moment race to open it.
+        subscriptions.addMessageListener(this, new ChannelTopic("keep-open"));
+        subscriptions.start();
+    }
+
+    /** synchronized: a closing old socket must not unsubscribe the new one's channel. */
+    @Override
+    public synchronized void register(String userId, WebSocketSession session) {
+        sockets.register(userId, session);
+        try {
+            // Returns after Redis confirmed. Only then may the caller read the inbox: a message
+            // stored after that read is published to a channel we already listen to.
+            subscriptions.addMessageListener(this, channel(userId));
+        } catch (RuntimeException e) {
+            log.warn("subscribe for {} failed, no live pushes until they reconnect: {}", userId, e.toString());
+        }
+    }
+
+    @Override
+    public synchronized void unregister(String userId, WebSocketSession session) {
+        sockets.unregister(userId, session);
+        if (sockets.has(userId)) {
+            return;                                        // already back on a newer socket
+        }
+        try {
+            subscriptions.removeMessageListener(this, channel(userId));
+        } catch (RuntimeException e) {
+            log.warn("unsubscribe for {} failed: {}", userId, e.toString());
+        }
+    }
+
+    /** PUBLISH answers how many servers were subscribed; 0 = the user is online nowhere. */
+    @Override
+    public boolean push(String userId, String json) {
+        try {
+            Long servers = redis.convertAndSend(PREFIX + userId, json);
+            return servers != null && servers > 0;
+        } catch (RuntimeException e) {
+            log.warn("publish for {} failed: {}", userId, e.toString());
+            return false;
+        }
+    }
+
+    /** Runs on every server that subscribed to this user's channel. */
+    @Override
+    public void onMessage(Message message, byte[] pattern) {
+        String channel = new String(message.getChannel(), StandardCharsets.UTF_8);
+        sockets.push(channel.substring(PREFIX.length()), new String(message.getBody(), StandardCharsets.UTF_8));
+    }
+
+    private static ChannelTopic channel(String userId) {
+        return new ChannelTopic(PREFIX + userId);
+    }
+
+    @PreDestroy
+    void stop() throws Exception {
+        subscriptions.destroy();
+    }
+}

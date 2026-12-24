@@ -30,10 +30,12 @@ class ChatSocketHandler extends TextWebSocketHandler {
 
     private final ChatStore store;
     private final Sockets sockets;
+    private final Router router;
     private final JsonMapper json;
 
-    ChatSocketHandler(ChatStore store, Sockets sockets, JsonMapper json) {
+    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, JsonMapper json) {
         this.store = store;
+        this.router = router;
         this.sockets = sockets;
         this.json = json;
     }
@@ -45,10 +47,10 @@ class ChatSocketHandler extends TextWebSocketHandler {
         var out = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);
         session.getAttributes().put(OUT, out);
         String userId = userId(session);
-        // Register first: a message stored while we read the inbox below is then pushed live
-        // instead of waiting for the next reconnect. It may come twice; clients drop
-        // duplicates by message id.
-        sockets.register(userId, out);
+        // Register first (with ROUTE=pubsub: subscribe to the user's channel). A message stored
+        // while we read the inbox below is then pushed live instead of waiting for the next
+        // reconnect. It may come twice; clients drop duplicates by message id.
+        router.register(userId, out);
 
         // Every chat the user is in, so a user who was offline when it was created learns
         // about it (and, with DELIVERY=cursor, knows which chats to sync).
@@ -68,7 +70,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
-        sockets.unregister(userId, out(session));
+        router.unregister(userId, out(session));
         log.info("{} disconnected (online: {})", userId, sockets.online());
     }
 
@@ -107,7 +109,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         String update = json.writeValueAsString(new Protocol.ChatUpdate(chat));
         for (String user : chat.participants()) {
             if (!user.equals(userId)) {
-                sockets.push(user, update);
+                router.push(user, update);
             }
         }
     }
@@ -130,7 +132,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         List<String> notOnline = new ArrayList<>();
         for (String user : m.participants()) {
             if (!user.equals(userId)) {
-                (sockets.push(user, push) ? pushed : notOnline).add(user);
+                (router.push(user, push) ? pushed : notOnline).add(user);
             }
         }
         log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), userId, pushed, notOnline);
