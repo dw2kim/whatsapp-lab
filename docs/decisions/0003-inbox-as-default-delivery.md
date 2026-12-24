@@ -32,5 +32,7 @@ message "because the inbox holds it", and step 8 makes the inbox per device.
 - Easier: steps 5-8 can reason with one rule: a message is safe until its inbox row is gone.
 - Harder: big groups cost one inbox row per member per message. At real scale with large
   groups, B's numbers (or a mix) would be worth revisiting.
+- Switching modes needs an empty database. `inbox` stores no `seq` and `cursor` stores no inbox
+  row, so messages still waiting in one mode are never delivered by the other.
 - `DELIVERY=cursor` and `DELIVERY=naive` stay while they cost little. A later step that would
   have to change them may drop them, and says so. Step 7 reuses the sequence idea.

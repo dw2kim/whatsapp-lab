@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
@@ -36,8 +37,8 @@ class Sockets {
     }
 
     /**
-     * Pushes to the user's socket if they are online here. Returns false if not: the caller
-     * has nowhere else to put the message, so for this user it is gone.
+     * Pushes to the user's socket if they are online here. Returns false if not, or if the
+     * push failed: with inbox or cursor they catch up on reconnect, with naive it is lost.
      */
     boolean push(String userId, String json) {
         WebSocketSession session = byUser.get(userId);
@@ -50,8 +51,21 @@ class Sockets {
         } catch (IOException | RuntimeException e) {
             // RuntimeException covers SessionLimitExceededException (the decorator's buffer
             // or send time limit). Not catching it would close the *sender's* socket.
-            log.warn("push to {} failed: {}", userId, e.toString());
+            log.warn("push to {} failed, closing the socket: {}", userId, e.toString());
+            unregister(userId, session);
+            // Over the limit, the decorator silently drops every later message. Close, so the
+            // client reconnects and catches up. In its own thread: closing a stuck socket can
+            // block, and this is the sender's thread.
+            Thread.ofVirtual().start(() -> close(userId, session));
             return false;
+        }
+    }
+
+    private static void close(String userId, WebSocketSession session) {
+        try {
+            session.close(CloseStatus.SESSION_NOT_RELIABLE);
+        } catch (IOException | RuntimeException e) {
+            log.warn("closing the socket of {} failed: {}", userId, e.toString());
         }
     }
 }

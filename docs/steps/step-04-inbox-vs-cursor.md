@@ -22,6 +22,8 @@ to compare A with; the source uses sequence numbers only to spot dropped pub/sub
   and stores that as the message's `seq`. The row lock makes the numbers gapless and in commit
   order. `newMessage` carries `seq`. The client sends `sync {chatId, afterSeq}` for each
   `chatUpdate`; the server pushes every message after it.
+- A failed push (client too slow, buffer full) now closes that socket, so the client reconnects
+  and catches up. Before, it stayed open and silently got nothing more.
 - `load/offline.js` now takes `-e MODE=...` (same value as `DELIVERY`). The client acks (A)
   or keeps a cursor per chat and syncs (B). It counts unique messages and duplicates, and
   every recipient comes back online for 3 s at the end.
@@ -185,6 +187,9 @@ had 1 and 2:
 You should see only `"body":"three",...,"seq":3`. Quit bob.
 
 ### Part C: the load test, all three modes
+
+Always wipe the database when you switch modes: each mode records only what it needs, so it
+cannot find messages that another mode stored for offline users.
 
 For each mode: in Terminal 1 stop the app (`Ctrl+C`); in Terminal 2 wipe the database; in
 Terminal 1 start the app with that mode; in Terminal 2 run k6 with the same `MODE`.
