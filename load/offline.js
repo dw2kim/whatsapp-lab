@@ -9,8 +9,7 @@
 //   inbox  = option A: ack every newMessage; the server pushes the inbox on connect
 //   cursor = option B: keep a cursor per chat; on each chatUpdate send sync {chatId, afterSeq}
 //
-// Mac:   docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e MODE=inbox grafana/k6 run - < load/offline.js
-// Linux / Raspberry Pi: docker run --rm -i --network host -e MODE=inbox grafana/k6 run - < load/offline.js
+// Run: docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e MODE=inbox grafana/k6 run - < load/offline.js
 // Knobs: -e OFF_MS=0 (nobody goes offline), -e OFF_MS=6000, -e USERS=..., -e MESSAGES=...
 import ws from 'k6/ws';
 import { sleep } from 'k6';

@@ -216,10 +216,7 @@ DELIVERY=cursor ./mvnw spring-boot:run
 Terminal 2, with `MODE` the same as `DELIVERY` (here `inbox`):
 
 ```bash
-# Mac
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e MODE=inbox grafana/k6 run - < load/offline.js
-# Linux / Raspberry Pi
-docker run --rm -i --network host -e MODE=inbox grafana/k6 run - < load/offline.js
 ```
 
 About 20 s. With `inbox` or `cursor` you should see (counts vary):

@@ -1,7 +1,6 @@
 // Step 2: everyone online, one server. Pairs of users chat; we count messages stored
 // (sender got SUCCESS) vs messages received, and the delivery time.
-// Mac:   docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js
-// Linux / Raspberry Pi: docker run --rm -i --network host grafana/k6 run - < load/chat.js
+// Run: docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js
 import ws from 'k6/ws';
 import { Counter, Trend } from 'k6/metrics';
 

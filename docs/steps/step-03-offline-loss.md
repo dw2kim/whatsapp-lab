@@ -106,13 +106,10 @@ You should see:
 
 Terminal 1 still runs the app. **Terminal 2.**
 
-1. Baseline: recipients never go offline. Run the line for your machine:
+1. Baseline: recipients never go offline. Run:
 
 ```bash
-# Mac
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e OFF_MS=0 grafana/k6 run - < load/offline.js
-# Linux / Raspberry Pi
-docker run --rm -i --network host -e OFF_MS=0 grafana/k6 run - < load/offline.js
 ```
 
 It takes about 20 seconds. You should see `msgs_received: 4000` and `msgs_stored: 4000`.
@@ -120,10 +117,7 @@ It takes about 20 seconds. You should see `msgs_received: 4000` and `msgs_stored
 2. Recipients online 2 s, offline 2 s (the default):
 
 ```bash
-# Mac
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/offline.js
-# Linux / Raspberry Pi
-docker run --rm -i --network host grafana/k6 run - < load/offline.js
 ```
 
 You should see about half received (counts vary a little):
@@ -140,10 +134,7 @@ Lost = `msgs_stored - msgs_received` = 2006.
 3. Recipients online 2 s, offline 6 s:
 
 ```bash
-# Mac
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e OFF_MS=6000 grafana/k6 run - < load/offline.js
-# Linux / Raspberry Pi
-docker run --rm -i --network host -e OFF_MS=6000 grafana/k6 run - < load/offline.js
 ```
 
 You should see `msgs_received` about 1000 of 4000.
