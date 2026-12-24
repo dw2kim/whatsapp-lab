@@ -4,7 +4,7 @@
 //   java client/ChatClient.java alice ws://localhost:8080
 //
 // Type one JSON command per line and press Enter. Everything the server sends is printed
-// with "<-". Ctrl+D (or Ctrl+C) quits.
+// with "<-", except pings, which it answers by itself. Ctrl+D (or Ctrl+C) quits.
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -30,8 +30,13 @@ public class ChatClient {
                     public CompletionStage<?> onText(WebSocket w, CharSequence data, boolean last) {
                         partial.append(data);
                         if (last) {
-                            System.out.println("<- " + partial);
+                            String text = partial.toString();
                             partial.setLength(0);
+                            if (text.equals("{\"type\":\"ping\"}")) {
+                                w.sendText("{\"type\":\"pong\"}", true);      // step 6: "still here"
+                            } else {
+                                System.out.println("<- " + text);
+                            }
                         }
                         w.request(1);
                         return null;

@@ -116,6 +116,14 @@ may take minutes to notice. Meanwhile the user misses messages.
 **Lab:** build heartbeats; a test client that stops answering. **Measure:** time from "client
 goes silent" to "server closes the socket", with and without heartbeats.
 
+Step 6 (`load/heartbeats.js`, 200 users, 100 go silent at a random moment, ping every 10 s, 5 s to
+answer, 3 runs):
+
+| Heartbeats | Silent clients found | Time to find (min / avg / max) | Healthy clients closed |
+| --- | --- | --- | --- |
+| Off | 0 of 100 (1 run; silent for 25-40 s) | never | 0 |
+| On | 300 of 300 | 5.0 s / 10.0 s / 15.0 s | 0 |
+
 ---
 
 ## Section 5: Pub/Sub dropped a message, client still connected (step 7)

@@ -62,6 +62,10 @@ function sender(me, partner) {
     });
     socket.on('message', (raw) => {
       const msg = JSON.parse(raw);
+      if (msg.type === 'ping') {
+        socket.send(JSON.stringify({ type: 'pong' }));   // step 6
+        return;
+      }
       if (msg.type === 'createChat' && msg.status === 'SUCCESS') {
         socket.setInterval(() => {
           if (sent < MESSAGES) {
@@ -92,6 +96,10 @@ function recipient(data, me) {
       const connectedAt = Date.now();
       socket.on('message', (raw) => {
         const msg = JSON.parse(raw);
+        if (msg.type === 'ping') {
+          socket.send(JSON.stringify({ type: 'pong' }));   // step 6
+          return;
+        }
         if (msg.type === 'chatUpdate' && MODE === 'cursor') {
           socket.send(JSON.stringify({ type: 'sync', chatId: msg.chatId, afterSeq: cursor[msg.chatId] || 0 }));
         } else if (msg.type === 'newMessage') {

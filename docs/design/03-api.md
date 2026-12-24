@@ -24,6 +24,7 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | `sendMessage` | `{"chatId": 7, "body": "hi"}` | `{"status": "SUCCESS", "messageId": 42}` or `{"status": "FAILURE", "reason": "..."}` | FR2 |
 | `ack` | `{"messageId": 42}` | nothing | FR3 (step 4, option A; ignored otherwise) |
 | `sync` | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4, option B only; else `FAILURE`) |
+| `pong` | `{}` | nothing | answers `ping` (step 6) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
 
@@ -37,6 +38,7 @@ from pushes. The creator is in the chat too: `participants` lists the others (st
 | --- | --- | --- | --- |
 | `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` (+ `"seq": 4` with option B) | `ack` (option A) | FR2, FR3 |
 | `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | nothing | FR1 |
+| `ping` | `{}` | `pong` within 5 s, or the server closes the socket (4500 "no pong") | find dead connections (step 6) |
 
 `chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
 `chatUpdate` per chat the user is in, read from `chat_participant`. So a user who was offline

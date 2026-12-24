@@ -139,6 +139,8 @@ docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run -
 DELIVERY=cursor ./mvnw spring-boot:run   # step 4: inbox (default) | cursor | naive; k6 offline.js takes the same -e MODE=...
 PORT=8081 ./mvnw spring-boot:run   # step 5: a second server; ROUTE=pubsub (default) | local (the break), same on both
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e BASE_URL_2=http://host.docker.internal:8081 grafana/k6 run - < load/two-servers.js   # step 5: count live, late, lost
+HEARTBEAT=0s ./mvnw spring-boot:run   # step 6: heartbeats off (the break); default 10s
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/heartbeats.js   # step 6: half the users go silent, time until the server notices
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

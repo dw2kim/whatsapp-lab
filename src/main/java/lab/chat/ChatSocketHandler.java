@@ -31,12 +31,14 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private final ChatStore store;
     private final Sockets sockets;
     private final Router router;
+    private final Heartbeats heartbeats;
     private final JsonMapper json;
 
-    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, JsonMapper json) {
+    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats, JsonMapper json) {
         this.store = store;
-        this.router = router;
         this.sockets = sockets;
+        this.router = router;
+        this.heartbeats = heartbeats;
         this.json = json;
     }
 
@@ -46,6 +48,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         // push to Alice can happen together, so every write goes through this decorator.
         var out = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);
         session.getAttributes().put(OUT, out);
+        heartbeats.opened(out);
         String userId = userId(session);
         // Register first (with ROUTE=pubsub: subscribe to the user's channel). A message stored
         // while we read the inbox below is then pushed live instead of waiting for the next
@@ -70,12 +73,14 @@ class ChatSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
+        heartbeats.closed(out(session));
         router.unregister(userId, out(session));
         log.info("{} disconnected (online: {})", userId, sockets.online());
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) throws IOException {
+        heartbeats.heardFrom(out(session));
         Protocol.Command cmd;
         try {
             cmd = json.readValue(text.getPayload(), Protocol.Command.class);
@@ -89,6 +94,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
             case "sendMessage" -> sendMessage(session, cmd);
             case "ack" -> ack(session, cmd);
             case "sync" -> sync(session, cmd);
+            case "pong" -> { }                             // heardFrom above is all it takes
             default -> session.close(CloseStatus.BAD_DATA.withReason("unknown command: " + type));
         }
     }
