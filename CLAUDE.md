@@ -137,6 +137,8 @@ java client/ChatClient.java alice   # step 2: terminal chat client; type JSON co
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js   # step 2: 200 users chat
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/offline.js   # step 3: flaky recipients, count lost
 DELIVERY=cursor ./mvnw spring-boot:run   # step 4: inbox (default) | cursor | naive; k6 offline.js takes the same -e MODE=...
+PORT=8081 ./mvnw spring-boot:run   # step 5: a second server; ROUTE=pubsub (default) | local (the break), same on both
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e BASE_URL_2=http://host.docker.internal:8081 grafana/k6 run - < load/two-servers.js   # step 5: count live, late, lost
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

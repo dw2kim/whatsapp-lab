@@ -85,7 +85,20 @@ while servers subscribe.
 
 **Lab:** run two app instances; first naive (break), then Redis Pub/Sub (fix). Consistent
 hashing is notes only (needs a registry and host-to-host calls; too much for one step).
-**Measure:** lost count across hosts, p95 delivery latency with one host vs two plus pub/sub.
+**Measure:** live / late / lost across hosts, p95 delivery latency with one host vs two plus
+pub/sub. (We planned a lost count; since step 4 the inbox makes these messages late, not lost.)
+
+Step 5 (`load/two-servers.js`, 200 online users, random server, 3 runs of 4000 messages each):
+
+| Route | Servers | Live | Late (after reconnect) | Lost | p95 live |
+| --- | --- | --- | --- | --- | --- |
+| Local sockets | 1 | 12000 | 0 | 0 | 21-38 ms |
+| Local sockets | 2 | 5400 | 6600 (55 %) | 0 | 20-32 ms |
+| Redis Pub/Sub | 1 | 12000 | 0 | 0 | 21-28 ms |
+| Redis Pub/Sub | 2 | 12000 | 0 | 0 | 17-36 ms |
+
+The Redis hop is smaller than the noise between runs on a laptop. Pub/Sub is the default
+(ADR-0004).
 
 ---
 

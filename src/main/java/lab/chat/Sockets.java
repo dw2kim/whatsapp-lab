@@ -12,9 +12,9 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 /**
- * The naive design's core: userId -> open WebSocket, in this process's memory only.
+ * userId -> open WebSocket, in this process's memory only.
  * One socket per user (a second connect replaces the first; several devices come in step 8).
- * Nothing here survives a restart, and another server cannot see it (step 5).
+ * Nothing here survives a restart, and another server cannot see it: finding the right server is the Router's job (step 5).
  */
 @Component
 class Sockets {
@@ -30,6 +30,10 @@ class Sockets {
     /** Removes the user only if this is still their socket (a newer one may have replaced it). */
     void unregister(String userId, WebSocketSession session) {
         byUser.remove(userId, session);
+    }
+
+    boolean has(String userId) {
+        return byUser.containsKey(userId);
     }
 
     int online() {
