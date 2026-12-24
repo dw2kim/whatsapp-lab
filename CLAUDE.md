@@ -47,10 +47,9 @@ optimization or short-lived state, never the record.
 - Daewon runs things himself; give the exact commands. In step notes, "How to run it" says
   for every command which terminal (Terminal 1 = app, Terminal 2 = the rest), which folder
   and branch, and what output to expect. Run the steps yourself first so the expected
-  output is real. One command per code block. Exception: when a command must reach the app
-  on the host (e.g. k6 in Docker), put both variants in the same block, Mac first, each
-  under a comment: `# Mac` (`-e BASE_URL=http://host.docker.internal:8080`) and
-  `# Linux / Raspberry Pi` (`--network host`). Daewon sometimes runs steps on a Pi 5.
+  output is real. One command per code block.
+  Mac only: a command that must reach the app on the host (e.g. k6 in Docker) uses
+  `-e BASE_URL=http://host.docker.internal:8080`. No Linux / Raspberry Pi variants.
 - End every step with three bullets: "What to understand".
 - Step questions are **multiple choice** (A-D, one correct answer), never free-text. Each one
   has a folded `<details>` "Answer" that names the correct letter and says why the others are
@@ -133,11 +132,11 @@ docker compose up -d          # Postgres 17 :5432 (lab/lab/lab), Redis 7 :6379
 ./mvnw test                   # tests; start their own Postgres and Redis via Testcontainers
 docker compose down -v        # stop and wipe the database
 docker build -t lab .         # the image Render and AWS run
-docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/smoke.js   # Mac
-docker run --rm -i --network host grafana/k6 run - < load/smoke.js                                   # Linux / Raspberry Pi
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/smoke.js
 java client/ChatClient.java alice   # step 2: terminal chat client; type JSON commands
-docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js   # step 2: 200 users chat (Mac; Linux: --network host)
-docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/offline.js   # step 3: flaky recipients, count lost (Mac; Linux: --network host)
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js   # step 2: 200 users chat
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/offline.js   # step 3: flaky recipients, count lost
+DELIVERY=cursor ./mvnw spring-boot:run   # step 4: inbox (default) | cursor | naive; k6 offline.js takes the same -e MODE=...
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

@@ -22,7 +22,8 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | --- | --- | --- | --- |
 | `createChat` | `{"participants": ["bob","carol"], "name": "trip"}` | `{"status": "SUCCESS", "chatId": 7}` or `{"status": "FAILURE", "reason": "..."}` | FR1 |
 | `sendMessage` | `{"chatId": 7, "body": "hi"}` | `{"status": "SUCCESS", "messageId": 42}` or `{"status": "FAILURE", "reason": "..."}` | FR2 |
-| `ack` | `{"messageId": 42}` | nothing | FR3 (step 4) |
+| `ack` | `{"messageId": 42}` | nothing | FR3 (step 4, option A; ignored otherwise) |
+| `sync` | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4, option B only; else `FAILURE`) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
 
@@ -34,7 +35,7 @@ from pushes. The creator is in the chat too: `participants` lists the others (st
 
 | Command | Body | Client replies | Requirement |
 | --- | --- | --- | --- |
-| `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` | `ack` (from step 4) | FR2, FR3 |
+| `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` (+ `"seq": 4` with option B) | `ack` (option A) | FR2, FR3 |
 | `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | nothing | FR1 |
 
 `chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
@@ -45,7 +46,8 @@ On connect, in this order (step 4):
 
 1. Register the socket (from step 5: subscribe to the user's pub/sub channel).
 2. Send `chatUpdate` for each of the user's chats.
-3. Read the inbox and push everything still waiting.
+3. Read the inbox and push everything still waiting (option A). With option B the client
+   sends one `sync` per `chatUpdate` instead.
 
 Registering first closes a gap: a message stored while we read the inbox is pushed live
 instead of waiting for the next reconnect. The price is that a message can come twice (live and

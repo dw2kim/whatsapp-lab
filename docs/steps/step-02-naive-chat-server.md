@@ -134,13 +134,10 @@ Press `Ctrl+C` in Terminal 3 to quit bob. Terminal 1 logs `bob disconnected (onl
 
 ### Part B: 200 users at once
 
-Terminal 1 still runs the app. **Terminal 2.** Run the line for your machine:
+Terminal 1 still runs the app. **Terminal 2.** Run:
 
 ```bash
-# Mac
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/chat.js
-# Linux / Raspberry Pi
-docker run --rm -i --network host grafana/k6 run - < load/chat.js
 ```
 
 It takes about 10 seconds. You should see (times vary):

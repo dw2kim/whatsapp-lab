@@ -9,11 +9,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +23,7 @@ import lab.TestcontainersConfig;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Real app on a random port, real Postgres, real WebSocket clients. Everyone stays online. */
+/** Real app on a random port, real Postgres, real WebSocket clients. DELIVERY=inbox (the default). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfig.class)
 class ChatServerTest {
@@ -44,8 +41,8 @@ class ChatServerTest {
 
     @Test
     void onlineUsersChat() throws Exception {
-        Client alice = connect("t1-alice");
-        Client bob = connect("t1-bob");
+        TestClient alice = connect("t1-alice");
+        TestClient bob = connect("t1-bob");
 
         alice.send("{\"type\":\"createChat\",\"participants\":[\"t1-bob\"],\"name\":\"trip\"}");
         JsonNode created = alice.next();
@@ -73,31 +70,78 @@ class ChatServerTest {
     }
 
     /**
-     * Step 3, the break, on purpose: SUCCESS, row committed, and still lost. Bob was offline
-     * at send time, and nothing is sent to him when he connects. Step 4 flips this test.
+     * Step 3 showed this message lost. Step 4 (DELIVERY=inbox, the default): bob was offline
+     * at send time and gets it on connect, from his inbox.
      */
     @Test
-    void offlineRecipientNeverGetsTheMessage() throws Exception {
-        Client alice = connect("t4-alice");
+    void offlineRecipientGetsTheMessageOnConnect() throws Exception {
+        TestClient alice = connect("t4-alice");
+        long chatId = createChat(alice, "t4-bob");
+        long messageId = send(alice, chatId, "see you at 8");
+        assertThat(inboxRows("t4-bob")).isEqualTo(1);
 
-        alice.send("{\"type\":\"createChat\",\"participants\":[\"t4-bob\"],\"name\":\"trip\"}");
-        long chatId = alice.next().get("chatId").asLong();
+        TestClient bob = connect("t4-bob");
+        assertThat(bob.next().get("type").asString()).isEqualTo("chatUpdate");
+        JsonNode msg = bob.next();
+        assertThat(msg.get("type").asString()).isEqualTo("newMessage");
+        assertThat(msg.get("messageId").asLong()).isEqualTo(messageId);
+        assertThat(msg.get("body").asString()).isEqualTo("see you at 8");
+        assertThat(msg.has("seq")).as("no seq with DELIVERY=inbox").isFalse();
+    }
 
-        alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"see you at 8\"}");
-        JsonNode stored = alice.next();
+    /** Pushed is not delivered: only the client's ack deletes the inbox row. */
+    @Test
+    void withoutAckTheMessageComesAgain() throws Exception {
+        TestClient alice = connect("t5-alice");
+        long chatId = createChat(alice, "t5-bob");
+        long messageId = send(alice, chatId, "hi");
+
+        TestClient bob = connect("t5-bob");
+        bob.next();                                        // chatUpdate
+        assertThat(bob.next().get("messageId").asLong()).isEqualTo(messageId);
+        bob.close();                                       // gone before acking
+
+        bob = connect("t5-bob");
+        bob.next();                                        // chatUpdate
+        assertThat(bob.next().get("messageId").asLong()).as("pushed again").isEqualTo(messageId);
+        bob.send("{\"type\":\"ack\",\"messageId\":" + messageId + "}");
+        await(() -> inboxRows("t5-bob") == 0);
+        bob.close();
+
+        bob = connect("t5-bob");
+        bob.next();                                        // chatUpdate
+        bob.expectNothing();
+    }
+
+    long createChat(TestClient creator, String other) throws InterruptedException {
+        creator.send("{\"type\":\"createChat\",\"participants\":[\"" + other + "\"],\"name\":\"x\"}");
+        return creator.next().get("chatId").asLong();
+    }
+
+    long send(TestClient sender, long chatId, String body) throws InterruptedException {
+        sender.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"" + body + "\"}");
+        JsonNode stored = sender.next();
         assertThat(stored.get("status").asString()).isEqualTo("SUCCESS");
-        long messageId = stored.get("messageId").asLong();
-        assertThat(db.sql("select count(*) from message where id = ?").param(messageId)
-                .query(Long.class).single()).isEqualTo(1);
+        return stored.get("messageId").asLong();
+    }
 
-        Client bob = connect("t4-bob");
-        assertThat(bob.inbox.poll(1, TimeUnit.SECONDS)).as("anything for bob on connect").isNull();
+    long inboxRows(String userId) {
+        return db.sql("select count(*) from inbox_entry where user_id = ?").param(userId)
+                .query(Long.class).single();
+    }
+
+    /** ack has no reply, so wait (up to 5 s) until the database shows it. */
+    static void await(BooleanSupplier condition) throws InterruptedException {
+        for (int i = 0; i < 50 && !condition.getAsBoolean(); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(condition.getAsBoolean()).as("within 5 s").isTrue();
     }
 
     @Test
     void outsidersAndUnknownChatsGetFailure() throws Exception {
-        Client alice = connect("t2-alice");
-        Client eve = connect("t2-eve");
+        TestClient alice = connect("t2-alice");
+        TestClient eve = connect("t2-eve");
 
         alice.send("{\"type\":\"createChat\",\"participants\":[\"t2-bob\"],\"name\":\"x\"}");
         long chatId = alice.next().get("chatId").asLong();
@@ -111,7 +155,7 @@ class ChatServerTest {
 
     @Test
     void moreThan100ParticipantsIsRejected() throws Exception {
-        Client alice = connect("t3-alice");
+        TestClient alice = connect("t3-alice");
         StringBuilder users = new StringBuilder();
         for (int i = 0; i < 100; i++) {
             users.append(i == 0 ? "" : ",").append("\"u").append(i).append('"');
@@ -142,39 +186,7 @@ class ChatServerTest {
         assertThat(json.readTree(res.body()).get("status").asString()).isEqualTo("UP");
     }
 
-    Client connect(String userId) {
-        Client c = new Client();
-        c.ws = http.newWebSocketBuilder()
-                .buildAsync(URI.create("ws://localhost:" + port + "/ws?userId=" + userId), c)
-                .join();
-        return c;
-    }
-
-    /** A tiny test client: collects every JSON message the server sends. */
-    class Client implements WebSocket.Listener {
-        WebSocket ws;
-        final BlockingQueue<String> inbox = new LinkedBlockingQueue<>();
-        final StringBuilder partial = new StringBuilder();
-
-        void send(String text) {
-            ws.sendText(text, true).join();
-        }
-
-        JsonNode next() throws InterruptedException {
-            String text = inbox.poll(5, TimeUnit.SECONDS);
-            assertThat(text).as("a message within 5 s").isNotNull();
-            return json.readTree(text);
-        }
-
-        @Override
-        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            partial.append(data);
-            if (last) {
-                inbox.add(partial.toString());
-                partial.setLength(0);
-            }
-            webSocket.request(1);
-            return null;
-        }
+    TestClient connect(String userId) {
+        return new TestClient(http, port, userId, json);
     }
 }
