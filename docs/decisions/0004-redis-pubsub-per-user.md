@@ -33,4 +33,6 @@ users are on the same server: one path to understand.
   safe, but the client sees it only on reconnect until step 7.
 - The app needs Redis to start. If Redis goes away later, messages are stored and late, and each
   publish waits for the 1 s timeout.
+- If Redis hangs, connecting users also wait in line, 1 s each, before they get their inbox
+  (measured: 10 users at once, the last waited 10 s). Accepted for the lab; nothing is lost.
 - `ROUTE=local` stays, to show the break.

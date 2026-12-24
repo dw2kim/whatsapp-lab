@@ -287,6 +287,11 @@ can come twice; clients drop it by message id.
   timeout, one recipient after the other. In a 100-person group that blocks the sender's
   next command for up to 99 s. We accept it in the lab; a real server would publish in the
   background or stop trying for a while.
+- Connecting suffers more. Subscribes go one at a time, so with Redis frozen each connecting user
+  waits 1 s for everyone ahead of them, before their inbox is read. We measured 10 users at once:
+  the first got data after 1 s, the last after 10 s. A lock per user does not help (we tried:
+  still 10 s), because Spring's Redis listener has its own lock. Late, not lost. A real server
+  would subscribe without waiting in line, for example with the Lettuce client directly.
 - If the subscribe fails while bob connects, he stays online without live pushes until he
   reconnects. Nobody notices. Step 7 (sequence in the heartbeat) is the fix for that.
 
