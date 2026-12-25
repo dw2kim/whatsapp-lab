@@ -8,6 +8,7 @@ import java.net.http.WebSocket;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
@@ -17,7 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A tiny test client: one WebSocket, collects every JSON message the server sends. It answers
- * pings by itself, like a real client, until goSilent().
+ * pings by itself, like a real client, until goSilent(). Pings and "synced" (step 7) are not
+ * collected.
  */
 class TestClient implements WebSocket.Listener {
 
@@ -29,6 +31,14 @@ class TestClient implements WebSocket.Listener {
     private CompletableFuture<WebSocket> lastSend = CompletableFuture.completedFuture(null);
     private final long readMillis;
     private volatile boolean silent;
+
+    // Step 7. Only the listener thread changes these.
+    private volatile boolean syncWhenBehind;
+    private volatile int syncs;
+    private final CountDownLatch synced = new CountDownLatch(1);
+    private boolean syncing;
+    private Long base;                                     // "synced": I have everything up to here...
+    private long live;                                     // ...plus this many live messages after it
 
     TestClient(HttpClient http, int port, String userId, JsonMapper json) {
         this(http, port, userId, json, 0);
@@ -69,6 +79,21 @@ class TestClient implements WebSocket.Listener {
         silent = true;
     }
 
+    /** Step 7: compare the number in every ping with our own, and ask for what is missing. */
+    void syncWhenBehind() {
+        syncWhenBehind = true;
+    }
+
+    /** Waits until the server has pushed everything it had for us at connect time. */
+    TestClient awaitSynced() throws InterruptedException {
+        assertThat(synced.await(5, TimeUnit.SECONDS)).as("synced within 5 s").isTrue();
+        return this;
+    }
+
+    int syncs() {
+        return syncs;
+    }
+
     /** Completes with the close code when the server closes the socket. */
     CompletableFuture<Integer> closed() {
         return closed;
@@ -87,14 +112,40 @@ class TestClient implements WebSocket.Listener {
             }
             String text = partial.toString();
             partial.setLength(0);
-            if (!text.equals("{\"type\":\"ping\"}")) {
-                received.add(text);
-            } else if (!silent) {
-                send(webSocket, "{\"type\":\"pong\"}");
+            JsonNode msg = json.readTree(text);
+            JsonNode n = msg.get("userSeq");
+            Long userSeq = n == null ? null : n.asLong();
+            switch (msg.get("type").asString()) {
+                case "ping" -> ping(webSocket, userSeq);
+                case "synced" -> {
+                    base = userSeq;
+                    live = 0;
+                    syncing = false;
+                    synced.countDown();
+                }
+                default -> {
+                    if (userSeq != null && base != null && userSeq > base) {
+                        live++;
+                    }
+                    received.add(text);
+                }
             }
         }
         webSocket.request(1);
         return null;
+    }
+
+    private void ping(WebSocket webSocket, Long userSeq) {
+        if (silent) {
+            return;
+        }
+        send(webSocket, "{\"type\":\"pong\"}");
+        boolean same = userSeq == null || base != null && base + live == userSeq;
+        if (syncWhenBehind && !syncing && !same) {
+            syncing = true;
+            syncs++;
+            send(webSocket, "{\"type\":\"sync\"}");
+        }
     }
 
     @Override

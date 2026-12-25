@@ -143,6 +143,18 @@ the last backstop.
 **Lab:** build the sequence-in-heartbeat; drop pub/sub messages on purpose. **Measure:** time
 until the client has a dropped message, polling vs heartbeat sequence.
 
+Step 7 (`load/dropped.js`, 100 recipients, 4000 messages per run, 20 % of the pushes dropped, ping
+every 10 s, poll every 30 s, 3 runs each):
+
+| Recovery | Time to recover (avg / max) | Syncs per run | Syncs when nothing is dropped (1 run) |
+| --- | --- | --- | --- |
+| None | only on reconnect | 0 | - |
+| Polling | 14.9 s / 30.1 s | 147-155 | 151 |
+| Sequence in the heartbeat | 5.0 s / 10.1 s | 182-194 | 0 |
+
+The counter is Redis `INCR` after the commit (ADR-0005). It misses one case: Redis fails for both
+the counter and the push but keeps its memory. Polling as backstop would catch it; not built.
+
 ---
 
 ## Section 6: Several devices per user (step 8)

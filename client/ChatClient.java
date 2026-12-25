@@ -4,7 +4,8 @@
 //   java client/ChatClient.java alice ws://localhost:8080
 //
 // Type one JSON command per line and press Enter. Everything the server sends is printed
-// with "<-", except pings, which it answers by itself. Ctrl+D (or Ctrl+C) quits.
+// with "<-", except pings, which it answers by itself. If a ping says we missed messages, it asks
+// for them (step 7). Ctrl+D (or Ctrl+C) quits.
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -13,6 +14,8 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ChatClient {
 
@@ -22,6 +25,35 @@ public class ChatClient {
     static synchronized CompletableFuture<WebSocket> send(WebSocket ws, String text) {
         lastSend = lastSend.thenCompose(done -> ws.sendText(text, true));
         return lastSend;
+    }
+
+    // Step 7: "synced" says we have everything up to base; live = messages pushed after that.
+    // Only the listener below uses these.
+    static final Pattern USER_SEQ = Pattern.compile("\"userSeq\":(\\d+)}$");
+    static long base = -1;                                 // -1 = not synced yet
+    static long live = 0;
+    static boolean syncing = false;
+
+    static void received(WebSocket ws, String text) {
+        Matcher m = USER_SEQ.matcher(text);
+        long userSeq = m.find() ? Long.parseLong(m.group(1)) : -1;     // -1 = no number
+        if (text.startsWith("{\"type\":\"ping\"")) {
+            send(ws, "{\"type\":\"pong\"}");               // step 6: "still here"
+            if (userSeq >= 0 && userSeq != base + live && !syncing) {
+                System.out.println("-- I have " + Math.max(0, base + live) + ", the ping says " + userSeq + ": asking for my inbox");
+                syncing = true;
+                send(ws, "{\"type\":\"sync\"}");
+            }
+            return;
+        }
+        if (text.startsWith("{\"type\":\"synced\"")) {
+            base = userSeq;
+            live = 0;
+            syncing = false;
+        } else if (userSeq > base && base >= 0) {
+            live++;
+        }
+        System.out.println("<- " + text);
     }
 
     public static void main(String[] args) throws Exception {
@@ -41,11 +73,7 @@ public class ChatClient {
                         if (last) {
                             String text = partial.toString();
                             partial.setLength(0);
-                            if (text.equals("{\"type\":\"ping\"}")) {
-                                send(w, "{\"type\":\"pong\"}");      // step 6: "still here"
-                            } else {
-                                System.out.println("<- " + text);
-                            }
+                            received(w, text);
                         }
                         w.request(1);
                         return null;

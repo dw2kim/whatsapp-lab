@@ -3,6 +3,7 @@ package lab.chat;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,13 +33,16 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private final Sockets sockets;
     private final Router router;
     private final Heartbeats heartbeats;
+    private final UserSeqs userSeqs;
     private final JsonMapper json;
 
-    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats, JsonMapper json) {
+    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats,
+            UserSeqs userSeqs, JsonMapper json) {
         this.store = store;
         this.sockets = sockets;
         this.router = router;
         this.heartbeats = heartbeats;
+        this.userSeqs = userSeqs;
         this.json = json;
     }
 
@@ -59,17 +63,25 @@ class ChatSocketHandler extends TextWebSocketHandler {
         for (ChatStore.NewChat chat : store.chatsOf(userId)) {
             out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.ChatUpdate(chat))));
         }
-        int waiting = 0;
-        if (store.delivery() == Delivery.INBOX) {
-            for (ChatStore.StoredMessage m : store.inbox(userId)) {
-                out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.NewMessage(m))));
-                waiting++;
-            }
-        }
+        int waiting = store.delivery() == Delivery.INBOX ? pushInbox(session) : 0;
         // Only now: the server reads nothing from this client, no pong either, until this method
         // returns. Started earlier, a slow client with a big inbox is closed on every reconnect.
         heartbeats.opened(out);
         log.info("{} connected (online: {}, pushed from inbox: {})", userId, sockets.online(), waiting);
+    }
+
+    /** Everything the client has not acked, then "synced". On connect, and when it asks (step 7). */
+    private int pushInbox(WebSocketSession session) throws IOException {
+        String userId = userId(session);
+        // The number first, the inbox second. The other way round, a message stored in between
+        // would be counted in the number but missing from the inbox: missed for good.
+        Long userSeq = userSeqs.current(List.of(userId)).get(userId);
+        List<ChatStore.StoredMessage> waiting = store.inbox(userId);
+        for (ChatStore.StoredMessage m : waiting) {
+            reply(session, new Protocol.NewMessage(m));
+        }
+        reply(session, new Protocol.Synced(userSeq));
+        return waiting.size();
     }
 
     @Override
@@ -135,13 +147,13 @@ class ChatSocketHandler extends TextWebSocketHandler {
 
         // Push to whoever is online right now. Best effort in every mode: with inbox or cursor
         // the message is also remembered, so a failed push is caught up on reconnect.
-        String push = json.writeValueAsString(new Protocol.NewMessage(m));
+        List<String> recipients = m.participants().stream().filter(user -> !user.equals(userId)).toList();
+        Map<String, Long> seqs = userSeqs.next(recipients);
         List<String> pushed = new ArrayList<>();
         List<String> notOnline = new ArrayList<>();
-        for (String user : m.participants()) {
-            if (!user.equals(userId)) {
-                (router.push(user, push) ? pushed : notOnline).add(user);
-            }
+        for (String user : recipients) {
+            String push = json.writeValueAsString(new Protocol.NewMessage(m, seqs.get(user)));
+            (router.push(user, push) ? pushed : notOnline).add(user);
         }
         log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), userId, pushed, notOnline);
     }
@@ -153,10 +165,17 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    /** Option B: push every message of the chat after the client's cursor, in seq order. */
+    /**
+     * "What did I miss?" Option A (step 7): the inbox again. Option B: every message of the chat
+     * after the client's cursor, in seq order.
+     */
     private void sync(WebSocketSession session, Protocol.Command cmd) throws IOException {
+        if (store.delivery() == Delivery.INBOX) {
+            log.info("{} is behind and asked for its inbox: {} pushed", userId(session), pushInbox(session));
+            return;
+        }
         if (store.delivery() != Delivery.CURSOR) {
-            reply(session, new Protocol.Failed("sync", "sync needs DELIVERY=cursor"));
+            reply(session, new Protocol.Failed("sync", "sync needs DELIVERY=inbox or cursor"));
             return;
         }
         List<ChatStore.StoredMessage> missed;

@@ -3,10 +3,12 @@ package lab.chat;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,27 +19,33 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import jakarta.annotation.PreDestroy;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Step 6: finds sockets that look open but are dead (docs/design/05-deep-dives.md section 4).
  * Every 10 s: ping everyone; 5 s later, close whoever sent nothing since. So a dead client is
  * found within 15 s. The client reconnects and its inbox brings what it missed.
+ * Step 7: the ping also carries the user's latest sequence number (UserSeqs), so a client that is
+ * alive but missed a push finds out too.
  */
 @Component
 class Heartbeats {
 
     private static final Logger log = LoggerFactory.getLogger(Heartbeats.class);
-    private static final TextMessage PING = new TextMessage("{\"type\":\"ping\"}");
     private static final CloseStatus NO_PONG = CloseStatus.SESSION_NOT_RELIABLE.withReason("no pong");
 
     /** Every open socket -> when we last heard from it. Not Sockets: that knows only the newest per user. */
     private final Map<WebSocketSession, Long> lastHeard = new ConcurrentHashMap<>();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final Duration pongWithin;
+    private final UserSeqs userSeqs;
+    private final JsonMapper json;
 
     Heartbeats(@Value("${lab.heartbeat.every}") Duration every,
-            @Value("${lab.heartbeat.pong-within}") Duration pongWithin) {
+            @Value("${lab.heartbeat.pong-within}") Duration pongWithin, UserSeqs userSeqs, JsonMapper json) {
         this.pongWithin = pongWithin;
+        this.userSeqs = userSeqs;
+        this.json = json;
         if (every.isPositive()) {
             timer.scheduleAtFixedRate(this::pingAll, every.toMillis(), every.toMillis(), TimeUnit.MILLISECONDS);
         }
@@ -60,21 +68,24 @@ class Heartbeats {
     }
 
     private void pingAll() {
+        // One Redis read for everyone on this server, not one per user.
+        Set<String> users = lastHeard.keySet().stream().map(Heartbeats::userId).collect(Collectors.toSet());
+        Map<String, Long> seqs = userSeqs.current(users);
         long pingedAt = System.nanoTime();
         for (WebSocketSession session : lastHeard.keySet()) {
             // A thread each: writing to a dead socket can block, and must not delay the others.
-            Thread.ofVirtual().start(() -> ping(session));
+            Thread.ofVirtual().start(() -> ping(session, seqs.get(userId(session))));
         }
         timer.schedule(() -> closeSilentSince(pingedAt), pongWithin.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    private void ping(WebSocketSession session) {
+    private void ping(WebSocketSession session, Long userSeq) {
         try {
-            session.sendMessage(PING);
+            session.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.Ping(userSeq))));
         } catch (IOException | RuntimeException e) {
             // Do not wait for the pong: over its limit, the decorator silently drops every later
             // message, while a slow client may still look alive.
-            log.info("ping to {} failed, closing: {}", session.getAttributes().get(ChatSocketHandler.USER_ID), e.toString());
+            log.info("ping to {} failed, closing: {}", userId(session), e.toString());
             close(session);
         }
     }
@@ -82,7 +93,7 @@ class Heartbeats {
     private void closeSilentSince(long pingedAt) {
         lastHeard.forEach((session, heard) -> {
             if (heard - pingedAt < 0) {
-                log.info("{} sent no pong, closing", session.getAttributes().get(ChatSocketHandler.USER_ID));
+                log.info("{} sent no pong, closing", userId(session));
                 Thread.ofVirtual().start(() -> close(session));
             }
         });
@@ -94,6 +105,10 @@ class Heartbeats {
         } catch (IOException | RuntimeException e) {
             log.warn("close failed: {}", e.toString());
         }
+    }
+
+    private static String userId(WebSocketSession session) {
+        return (String) session.getAttributes().get(ChatSocketHandler.USER_ID);
     }
 
     @PreDestroy
