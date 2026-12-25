@@ -23,7 +23,8 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | `createChat` | `{"participants": ["bob","carol"], "name": "trip"}` | `{"status": "SUCCESS", "chatId": 7}` or `{"status": "FAILURE", "reason": "..."}` | FR1 |
 | `sendMessage` | `{"chatId": 7, "body": "hi"}` | `{"status": "SUCCESS", "messageId": 42}` or `{"status": "FAILURE", "reason": "..."}` | FR2 |
 | `ack` | `{"messageId": 42}` | nothing | FR3 (step 4, option A; ignored otherwise) |
-| `sync` | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4, option B only; else `FAILURE`) |
+| `sync` (option A) | `{}` | the inbox again as `newMessage`s, then `synced` | a push was dropped (step 7) |
+| `sync` (option B) | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4) |
 | `pong` | `{}` | nothing | answers `ping` (step 6) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
@@ -36,9 +37,10 @@ from pushes. The creator is in the chat too: `participants` lists the others (st
 
 | Command | Body | Client replies | Requirement |
 | --- | --- | --- | --- |
-| `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` (+ `"seq": 4` with option B) | `ack` (option A) | FR2, FR3 |
+| `newMessage` | `{"chatId": 7, "messageId": 42, "senderId": "alice", "body": "hi", "createdAt": "..."}` (+ `"seq": 4` with option B; + `"userSeq": 17` on a live push with option A, step 7) | `ack` (option A) | FR2, FR3 |
 | `chatUpdate` | `{"chatId": 7, "name": "trip", "participants": [...]}` | nothing | FR1 |
-| `ping` | `{}` | `pong` within 5 s, or the server closes the socket (4500 "no pong") | find dead connections (step 6) |
+| `ping` | `{"userSeq": 17}` | `pong` within 5 s, or the server closes the socket (4500 "no pong"); `sync` if the client's own count is not 17 | find dead connections (step 6), dropped pushes (step 7) |
+| `synced` | `{"userSeq": 17}` | nothing | option A: the inbox was just pushed, the client has everything up to 17 (step 7) |
 
 `chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
 `chatUpdate` per chat the user is in, read from `chat_participant`. So a user who was offline
@@ -52,7 +54,9 @@ On connect, in this order (step 4):
    sends one `sync` per `chatUpdate` instead.
 
 Registering first closes a gap: a message stored while we read the inbox is pushed live
-instead of waiting for the next reconnect. The price is that a message can come twice (live and
+instead of waiting for the next reconnect. After the inbox comes `synced` (step 7). The client's
+own count = the last `synced` number + the live messages with a higher `userSeq` since. `userSeq`
+is left out when Redis did not answer; the client then compares nothing. The price is that a message can come twice (live and
 from the inbox); clients drop duplicates by message id.
 
 ## Changes planned by later steps
@@ -61,7 +65,7 @@ from the inbox); clients drop duplicates by message id.
 | --- | --- | --- |
 | 4 | Add `ack`; option B adds `sync {"chatId": 7, "afterSeq": N}` instead (one per chat) | Know what was really delivered |
 | 6 | Add `ping` / `pong` | Find dead connections in seconds |
-| 7 | `ping` carries the user's latest sequence number | Find messages pub/sub dropped |
+| 7 | `ping` and `newMessage` carry `userSeq`; `synced`; `sync` for option A | Find messages pub/sub dropped |
 | 8 | `GET /ws?userId=alice&clientId=phone` | One user, several devices |
 | 9 | Add `getLastSeen` / `lastSeen` | Last seen |
 

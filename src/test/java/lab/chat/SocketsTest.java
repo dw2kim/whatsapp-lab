@@ -20,6 +20,8 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
+import tools.jackson.databind.json.JsonMapper;
+
 /** The real decorator over a fake network that is stuck. */
 class SocketsTest {
 
@@ -64,7 +66,8 @@ class SocketsTest {
     @Test
     void failedPingDisconnectsToo() throws Exception {
         // A minute to answer: whoever closes the socket in this test, it is not the pong timeout.
-        Heartbeats heartbeats = new Heartbeats(Duration.ofMillis(200), Duration.ofMinutes(1));
+        Heartbeats heartbeats = new Heartbeats(Duration.ofMillis(200), Duration.ofMinutes(1),
+                mock(UserSeqs.class), new JsonMapper());
         try {
             Executors.newVirtualThreadPerTaskExecutor().submit(() -> {
                 bobsSocket.sendMessage(new TextMessage("first"));
