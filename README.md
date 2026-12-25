@@ -22,7 +22,7 @@ template (see [`KICKOFF.md`](KICKOFF.md)).
 | 3 | [Break it: offline users lose messages](docs/steps/step-03-offline-loss.md) | Run the load test, count lost messages | Done |
 | 4 | [Fix it two ways: inbox + ack vs sequence cursor](docs/steps/step-04-inbox-vs-cursor.md) | Run each fix, read the table | Done |
 | 5 | [Two servers: break it, then fix with Redis Pub/Sub](docs/steps/step-05-two-servers-pubsub.md) | Count live vs late messages, compare p95 | Done |
-| 6 | Dead connections: heartbeats | Time to detect a silent client | To do |
+| 6 | [Dead connections: heartbeats](docs/steps/step-06-heartbeats.md) | Time to detect a silent client | Done |
 | 7 | Dropped pub/sub messages: sequence in the heartbeat | Time to recover, polling vs heartbeat | To do |
 | 8 | Several devices per user | One device offline, both catch up | To do |
 | 9 | Last seen | Writes per minute, naive vs on-disconnect | To do |

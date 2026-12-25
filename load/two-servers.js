@@ -61,6 +61,10 @@ function sender(url, partner) {
     });
     socket.on('message', (raw) => {
       const msg = JSON.parse(raw);
+      if (msg.type === 'ping') {
+        socket.send(JSON.stringify({ type: 'pong' }));   // step 6
+        return;
+      }
       if (msg.type === 'createChat' && msg.status === 'SUCCESS') {
         socket.setInterval(() => {
           if (sent < MESSAGES) {
@@ -85,6 +89,10 @@ function recipient(url) {
     ws.connect(url, {}, (socket) => {
       socket.on('message', (raw) => {
         const msg = JSON.parse(raw);
+        if (msg.type === 'ping') {
+          socket.send(JSON.stringify({ type: 'pong' }));   // step 6
+          return;
+        }
         if (msg.type !== 'newMessage') {
           return;
         }

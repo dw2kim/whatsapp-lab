@@ -6,30 +6,51 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A tiny test client: one WebSocket, collects every JSON message the server sends. */
+/**
+ * A tiny test client: one WebSocket, collects every JSON message the server sends. It answers
+ * pings by itself, like a real client, until goSilent().
+ */
 class TestClient implements WebSocket.Listener {
 
     private final JsonMapper json;
     private final WebSocket ws;
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
     private final StringBuilder partial = new StringBuilder();
+    private final CompletableFuture<Integer> closed = new CompletableFuture<>();
+    private CompletableFuture<WebSocket> lastSend = CompletableFuture.completedFuture(null);
+    private final long readMillis;
+    private volatile boolean silent;
 
     TestClient(HttpClient http, int port, String userId, JsonMapper json) {
+        this(http, port, userId, json, 0);
+    }
+
+    /** A slow client: it needs readMillis for every message. */
+    TestClient(HttpClient http, int port, String userId, JsonMapper json, long readMillis) {
         this.json = json;
+        this.readMillis = readMillis;
         this.ws = http.newWebSocketBuilder()
                 .buildAsync(URI.create("ws://localhost:" + port + "/ws?userId=" + userId), this)
                 .join();
     }
 
     void send(String text) {
-        ws.sendText(text, true).join();
+        send(ws, text).join();
+    }
+
+    /** One after the other: a WebSocket refuses a second send while one is still going out. */
+    private synchronized CompletableFuture<WebSocket> send(WebSocket webSocket, String text) {
+        lastSend = lastSend.thenCompose(done -> webSocket.sendText(text, true));
+        return lastSend;
     }
 
     JsonNode next() throws InterruptedException {
@@ -43,6 +64,16 @@ class TestClient implements WebSocket.Listener {
         assertThat(received.poll(1, TimeUnit.SECONDS)).as("nothing more").isNull();
     }
 
+    /** Like a phone in a tunnel: the socket stays open, but nothing is answered any more. */
+    void goSilent() {
+        silent = true;
+    }
+
+    /** Completes with the close code when the server closes the socket. */
+    CompletableFuture<Integer> closed() {
+        return closed;
+    }
+
     void close() {
         ws.sendClose(WebSocket.NORMAL_CLOSURE, "bye").join();
     }
@@ -51,10 +82,24 @@ class TestClient implements WebSocket.Listener {
     public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
         partial.append(data);
         if (last) {
-            received.add(partial.toString());
+            if (readMillis > 0) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(readMillis));
+            }
+            String text = partial.toString();
             partial.setLength(0);
+            if (!text.equals("{\"type\":\"ping\"}")) {
+                received.add(text);
+            } else if (!silent) {
+                send(webSocket, "{\"type\":\"pong\"}");
+            }
         }
         webSocket.request(1);
+        return null;
+    }
+
+    @Override
+    public CompletionStage<?> onClose(WebSocket webSocket, int code, String reason) {
+        closed.complete(code);
         return null;
     }
 }
