@@ -11,9 +11,18 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 public class ChatClient {
+
+    static CompletableFuture<WebSocket> lastSend = CompletableFuture.completedFuture(null);
+
+    /** One after the other: a WebSocket refuses a second send while one is still going out. */
+    static synchronized CompletableFuture<WebSocket> send(WebSocket ws, String text) {
+        lastSend = lastSend.thenCompose(done -> ws.sendText(text, true));
+        return lastSend;
+    }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
@@ -33,7 +42,7 @@ public class ChatClient {
                             String text = partial.toString();
                             partial.setLength(0);
                             if (text.equals("{\"type\":\"ping\"}")) {
-                                w.sendText("{\"type\":\"pong\"}", true);      // step 6: "still here"
+                                send(w, "{\"type\":\"pong\"}");      // step 6: "still here"
                             } else {
                                 System.out.println("<- " + text);
                             }
@@ -61,7 +70,7 @@ public class ChatClient {
         String line;
         while ((line = in.readLine()) != null) {
             if (!line.isBlank()) {
-                ws.sendText(line, true).join();
+                send(ws, line).join();
             }
         }
         ws.sendClose(WebSocket.NORMAL_CLOSURE, "bye").join();

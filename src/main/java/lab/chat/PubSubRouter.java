@@ -55,6 +55,9 @@ class PubSubRouter implements Router, MessageListener {
     /** synchronized: a closing old socket must not unsubscribe the new one's channel. */
     @Override
     public synchronized void register(String userId, WebSocketSession session) {
+        if (!session.isOpen()) {
+            return;                                        // died while waiting here; must not replace a newer one
+        }
         sockets.register(userId, session);
         try {
             // Returns after Redis confirmed. Only then may the caller read the inbox: a message

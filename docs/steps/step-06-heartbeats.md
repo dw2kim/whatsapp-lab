@@ -16,7 +16,9 @@
 - `load/heartbeats.js`: 200 users, half go silent at a random moment. Measures the time until the
   server closes them.
 - `HeartbeatsTest`: a silent client is closed and catches up, an answering one stays, and an old
-  socket that was replaced by a newer one is closed too.
+  socket that was replaced by a newer one is closed too. Also: a slow client with a big inbox gets
+  all of it, and a socket that is already closed never replaces a live one.
+- `SocketsTest`: a ping that overflows a slow client's buffer closes the socket.
 
 Not here: the client checking that the *server* is alive (a real app reconnects if no `ping` comes
 for a while), and reconnecting by itself.
@@ -275,6 +277,12 @@ far more than a ping.
 - The numbers are the arithmetic: min 5 s, max 15 s, average 10 s. Load does not matter.
 - We ping *sockets*, not users. If bob reconnects before his old socket is found dead, the user map
   only knows the new one, and the old one would stay open for ever.
+- Our first version closed healthy clients. While the server pushes bob's inbox it reads nothing
+  from him, so it never saw his `pong`. With 6000 waiting messages and a slow client he was closed
+  on every reconnect, stuck at 3744 left. Now the clock starts after the inbox is pushed, and he
+  gets all 6000.
+- The price: a client that freezes *during* the inbox push is not found by pings, but by Tomcat
+  giving up on the write. In our one run that took about 25 s instead of 15.
 - A client's commands are handled one at a time. If one is stuck for more than 5 s (step 5: Redis
   hangs, big group), the `pong` behind it waits too, and a healthy client would be closed. We did
   not test this; it follows from the code. It reconnects, so late, not lost.

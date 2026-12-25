@@ -45,6 +45,9 @@ class Heartbeats {
 
     void opened(WebSocketSession session) {
         lastHeard.put(session, System.nanoTime());
+        if (!session.isOpen()) {
+            lastHeard.remove(session);                     // closed while connecting: closed() came first
+        }
     }
 
     /** Any command proves the client is alive, not only a pong. */
@@ -69,7 +72,10 @@ class Heartbeats {
         try {
             session.sendMessage(PING);
         } catch (IOException | RuntimeException e) {
-            log.debug("ping failed, no pong will come: {}", e.toString());
+            // Do not wait for the pong: over its limit, the decorator silently drops every later
+            // message, while a slow client may still look alive.
+            log.info("ping to {} failed, closing: {}", session.getAttributes().get(ChatSocketHandler.USER_ID), e.toString());
+            close(session);
         }
     }
 

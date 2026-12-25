@@ -48,7 +48,6 @@ class ChatSocketHandler extends TextWebSocketHandler {
         // push to Alice can happen together, so every write goes through this decorator.
         var out = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);
         session.getAttributes().put(OUT, out);
-        heartbeats.opened(out);
         String userId = userId(session);
         // Register first (with ROUTE=pubsub: subscribe to the user's channel). A message stored
         // while we read the inbox below is then pushed live instead of waiting for the next
@@ -67,6 +66,9 @@ class ChatSocketHandler extends TextWebSocketHandler {
                 waiting++;
             }
         }
+        // Only now: the server reads nothing from this client, no pong either, until this method
+        // returns. Started earlier, a slow client with a big inbox is closed on every reconnect.
+        heartbeats.opened(out);
         log.info("{} connected (online: {}, pushed from inbox: {})", userId, sockets.online(), waiting);
     }
 
