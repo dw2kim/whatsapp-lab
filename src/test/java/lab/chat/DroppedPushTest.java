@@ -49,6 +49,23 @@ class DroppedPushTest {
         assertThat(bob.syncs()).as("up to date, so nothing to ask for").isEqualTo(syncs);
     }
 
+    /** Bob has two windows open. The old one must not fetch, and ack away, what the new one needs. */
+    @Test
+    void onlyTheNewestSocketIsToldToSync() throws Exception {
+        TestClient alice = connect("d3-alice");
+        TestClient oldBob = connect("d3-bob");
+        oldBob.syncWhenBehind();
+        TestClient newBob = connect("d3-bob");
+        newBob.syncWhenBehind();
+        long chatId = createChat(alice, "d3-bob");
+        long messageId = send(alice, chatId);
+
+        assertThat(newBob.next().get("messageId").asLong()).isEqualTo(messageId);
+        oldBob.expectNothing();
+        assertThat(oldBob.syncs()).isZero();
+        assertThat(oldBob.closed()).as("still pinged, still open").isNotDone();
+    }
+
     /** The break: bob answers every ping, so heartbeats (step 6) see nothing wrong. */
     @Test
     void clientThatIgnoresTheNumberHearsNothingUntilItReconnects() throws Exception {

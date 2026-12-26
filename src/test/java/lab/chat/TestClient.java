@@ -124,8 +124,12 @@ class TestClient implements WebSocket.Listener {
                     synced.countDown();
                 }
                 default -> {
-                    if (userSeq != null && base != null && userSeq > base) {
-                        live++;
+                    if (userSeq != null && base != null) {
+                        if (userSeq > base) {
+                            live++;
+                        } else {
+                            sync(webSocket);               // went backwards: the counter restarted
+                        }
                     }
                     received.add(text);
                 }
@@ -141,7 +145,13 @@ class TestClient implements WebSocket.Listener {
         }
         send(webSocket, "{\"type\":\"pong\"}");
         boolean same = userSeq == null || base != null && base + live == userSeq;
-        if (syncWhenBehind && !syncing && !same) {
+        if (!same) {
+            sync(webSocket);
+        }
+    }
+
+    private void sync(WebSocket webSocket) {
+        if (syncWhenBehind && !syncing) {
             syncing = true;
             syncs++;
             send(webSocket, "{\"type\":\"sync\"}");

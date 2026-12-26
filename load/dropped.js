@@ -127,8 +127,12 @@ function recipient(url) {
         } else if (msg.type === 'newMessage') {
           socket.send(JSON.stringify({ type: 'ack', messageId: msg.messageId }));   // even a duplicate
           const pushed = msg.userSeq !== undefined;    // only live pushes carry a number
-          if (pushed && base !== null && msg.userSeq > base) {
-            liveSinceBase++;
+          if (pushed && base !== null) {
+            if (msg.userSeq > base) {
+              liveSinceBase++;
+            } else if (RECOVER === 'heartbeat') {
+              sync();                                  // went backwards: the counter restarted
+            }
           }
           if (seen.has(msg.messageId)) {
             return;

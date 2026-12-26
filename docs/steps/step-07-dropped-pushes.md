@@ -13,11 +13,12 @@ fewer, he asks for his inbox.
 - `sync` (inbox mode): the server pushes the inbox again, then says
   `{"type":"synced","userSeq":7}`: "you have everything up to 7". It says the same on connect.
 - The client counts: the last `synced` number + the live messages after it. Not the same as the
-  ping? It sends `sync`. `ChatClient` does this by itself.
+  ping, or a number that goes backwards? It sends `sync`. `ChatClient` does this by itself.
 - `DROP=0.2` throws away 20 % of the pushes on purpose, `DROP=1` all of them.
 - `load/dropped.js`: no recovery, polling, and the number in the ping, side by side.
 - `DroppedPushTest`: every push is dropped; a client that compares numbers gets the message while
-  connected, one that ignores them hears nothing until it reconnects.
+  connected, one that ignores them hears nothing until it reconnects. More tests cover what the code review
+  found (see "What surprised us").
 
 Only for `DELIVERY=inbox` (the default). Not here: polling as a last backstop (see "What surprised
 us"), and a sequence per chat, which notices a gap only when the next message arrives.
@@ -187,17 +188,19 @@ connected. Ping every 10 s, poll every 30 s.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | none | 2 | 1608 | 0 | - | - | only on reconnect | 0 |
 | poll, 30 s | 3 | about 2400 | all | 14.9 s | 27.8-28.4 s | 30.1 s | 147-155 (25-38) |
-| number in the ping, 10 s | 3 | about 2370 | all | 5.0 s | 9.5-9.6 s | 10.1 s | 182-194 (0-4) |
+| number in the ping, 10 s | 3 | about 2420 | all | 5.0 s | 9.5-9.6 s | 10.0 s | 193-195 (0) |
 
 "About": a sync can also bring a message whose push is just on its way; the script counts it as
 recovered.
 
-`DROP=0`, nothing dropped, 1 run each. This is the normal day:
+`DROP=0`, nothing dropped (polling 1 run, ping 5 runs). This is the normal day:
 
 | Recovery | Syncs | Found nothing |
 | --- | --- | --- |
 | poll, 30 s | 151 | 145 |
-| number in the ping | 0 | 0 |
+| number in the ping | 0 in four runs, 9 in one | the 9 |
+
+The 9: a ping can cross a message that is still on its way. That costs one sync, nothing else.
 
 Nothing was lost in any run: 4000 of 4000 stored messages arrived. `two-servers.js` still delivers
 4000 of 4000 live.
@@ -249,7 +252,8 @@ the same reason a sync reads the number first and the inbox second.
 
 <details><summary>Answer</summary>
 
-**D.** Our run without drops: 151 polls, 145 of them for nothing, against 0 syncs.
+**D.** Our run without drops: 151 polls, 145 of them for nothing, against 0 syncs in
+four runs of five, and 9 in the other.
 
 - A is wrong: a poll asks the database even when nothing is missing.
 - B is wrong: it is the other way round; a client syncs only when the numbers differ.
@@ -264,6 +268,21 @@ the same reason a sync reads the number first and the inbox second.
   same as the ping, and 4 is missing. So the client *counts* what it received.
 - If Redis restarts empty, the counter falls back to 0. "Not the same" instead of "fewer" catches
   that: `I have 2, the ping says 0`, and the message sent while Redis was down arrived.
+- The code review found six problems, and all of them were real when we tried:
+  - Alice's connection dies right after the commit: her reply failed, and the count and the push
+    were skipped with it. Now they always run.
+  - Bob has two windows: the old one fetched the inbox and acked it, and the new one got nothing.
+    Now only the newest socket gets the number and may sync. Two windows on two *servers* still
+    have this problem, until step 8.
+  - A slow bob was closed for "no pong" during a big sync, the same trap as in step 6. The heartbeat
+    now pauses during a sync.
+  - Live messages during a big sync filled the 64 KB send buffer, and he was closed for that. The
+    inbox push now waits until the buffer is empty.
+  - Every message opened a new Redis connection, because Spring gives each pipeline its own. Now a
+    small script does the counting, over the shared one.
+  - Redis restarts empty and the counter climbs back to bob's old number before the next ping: the
+    totals match. The number going backwards gives it away. Not caught: it climbs back, and *every*
+    one of those pushes was dropped too.
 - **What it does not catch:** the counter and Pub/Sub live in the same Redis. We let Redis refuse
   both for a moment, keeping its memory. The message was stored, not counted, not pushed: bob's
   number still matched, and he did not get it until he reconnects. Late, not lost. A crash of the

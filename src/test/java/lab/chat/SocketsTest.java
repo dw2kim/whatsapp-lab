@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +34,7 @@ class SocketsTest {
     @BeforeEach
     void stuckNetwork() throws Exception {
         when(slow.isOpen()).thenReturn(true);
+        when(slow.getAttributes()).thenReturn(Map.of(ChatSocketHandler.USER_ID, "bob"));
         doAnswer(call -> {
             writing.countDown();
             unblock.await();
@@ -67,7 +69,7 @@ class SocketsTest {
     void failedPingDisconnectsToo() throws Exception {
         // A minute to answer: whoever closes the socket in this test, it is not the pong timeout.
         Heartbeats heartbeats = new Heartbeats(Duration.ofMillis(200), Duration.ofMinutes(1),
-                mock(UserSeqs.class), new JsonMapper());
+                new Sockets(), mock(UserSeqs.class), new JsonMapper());
         try {
             Executors.newVirtualThreadPerTaskExecutor().submit(() -> {
                 bobsSocket.sendMessage(new TextMessage("first"));

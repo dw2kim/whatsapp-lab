@@ -21,8 +21,8 @@ connected does not know (`docs/design/05-deep-dives.md` section 5).
 ## Decision
 
 Counter in Redis (`INCR` after the commit), as the source does. With 20 % of the pushes dropped,
-messages came back after 5.0 s on average (max 10.1 s), against 14.9 s (max 30.1 s) with polling.
-With nothing dropped it made 0 syncs, polling 151
+messages came back after 5.0 s on average (max 10.0 s), against 14.9 s (max 30.1 s) with polling.
+With nothing dropped it made 0 syncs in four runs of five and 9 in the other, polling 151
 ([step 7](../steps/step-07-dropped-pushes.md)).
 
 ## Consequences
@@ -32,6 +32,9 @@ With nothing dropped it made 0 syncs, polling 151
 - Counter and Pub/Sub share one Redis. If both fail for the same message, and Redis keeps its
   memory, nobody notices until the next reconnect or sync. Late, not lost. Slow polling would be
   the backstop; not built.
-- Each message costs one more Redis round trip, however many recipients. When Redis hangs, that is
+- Each message costs one more Redis round trip, however many recipients (a small script; a pipeline
+  would open a new connection every time). When Redis hangs, that is
   up to 1 s more of waiting per message.
+- Only the newest socket of a user on a server gets the number. Two windows on two servers can still
+  ack away each other's messages, until step 8 (an inbox per device).
 - Only with `DELIVERY=inbox`.

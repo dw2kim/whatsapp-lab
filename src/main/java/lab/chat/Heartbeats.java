@@ -38,12 +38,15 @@ class Heartbeats {
     private final Map<WebSocketSession, Long> lastHeard = new ConcurrentHashMap<>();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final Duration pongWithin;
+    private final Sockets sockets;
     private final UserSeqs userSeqs;
     private final JsonMapper json;
 
     Heartbeats(@Value("${lab.heartbeat.every}") Duration every,
-            @Value("${lab.heartbeat.pong-within}") Duration pongWithin, UserSeqs userSeqs, JsonMapper json) {
+            @Value("${lab.heartbeat.pong-within}") Duration pongWithin,
+            Sockets sockets, UserSeqs userSeqs, JsonMapper json) {
         this.pongWithin = pongWithin;
+        this.sockets = sockets;
         this.userSeqs = userSeqs;
         this.json = json;
         if (every.isPositive()) {
@@ -74,7 +77,11 @@ class Heartbeats {
         long pingedAt = System.nanoTime();
         for (WebSocketSession session : lastHeard.keySet()) {
             // A thread each: writing to a dead socket can block, and must not delay the others.
-            Thread.ofVirtual().start(() -> ping(session, seqs.get(userId(session))));
+            // Only the user's newest socket gets the number: an older one gets no pushes, so it
+            // would always look behind, and ack away messages that the new one still needs.
+            String userId = userId(session);
+            Long userSeq = sockets.isCurrent(userId, session) ? seqs.get(userId) : null;
+            Thread.ofVirtual().start(() -> ping(session, userSeq));
         }
         timer.schedule(() -> closeSilentSince(pingedAt), pongWithin.toMillis(), TimeUnit.MILLISECONDS);
     }

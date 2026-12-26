@@ -55,8 +55,9 @@ On connect, in this order (step 4):
 
 Registering first closes a gap: a message stored while we read the inbox is pushed live
 instead of waiting for the next reconnect. After the inbox comes `synced` (step 7). The client's
-own count = the last `synced` number + the live messages with a higher `userSeq` since. `userSeq`
-is left out when Redis did not answer; the client then compares nothing. The price is that a message can come twice (live and
+own count = the last `synced` number + the live messages with a higher `userSeq` since. A live
+`userSeq` that is not higher means that the counter restarted: `sync`. `userSeq`
+is left out when Redis did not answer, and in the `ping` to an older socket of the same user; the client then compares nothing. The price is that a message can come twice (live and
 from the inbox); clients drop duplicates by message id.
 
 ## Changes planned by later steps

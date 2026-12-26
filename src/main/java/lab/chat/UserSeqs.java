@@ -9,10 +9,8 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.core.RedisOperations;
-import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 /**
@@ -29,6 +27,18 @@ class UserSeqs {
     private static final Logger log = LoggerFactory.getLogger(UserSeqs.class);
     private static final String PREFIX = "seq:";
 
+    /**
+     * INCR for every key. A script and not a pipeline: Spring opens a new connection for each
+     * pipeline (we have no pool), but sends a script over the one connection the app shares.
+     */
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> COUNT = RedisScript.of("""
+            local numbers = {}
+            for i, key in ipairs(KEYS) do
+              numbers[i] = redis.call('INCR', key)
+            end
+            return numbers""", List.class);
+
     private final StringRedisTemplate redis;
     private final boolean on;
 
@@ -42,16 +52,7 @@ class UserSeqs {
      * client that sees the new number must find the message in its inbox. Empty if Redis fails.
      */
     Map<String, Long> next(Collection<String> users) {
-        return ask(users, "count", list -> redis.executePipelined(new SessionCallback<Object>() {
-            @Override
-            @SuppressWarnings("unchecked")
-            public <K, V> Object execute(RedisOperations<K, V> operations) throws DataAccessException {
-                for (String key : list) {
-                    operations.opsForValue().increment((K) key);
-                }
-                return null;                               // the results come from executePipelined
-            }
-        }));
+        return ask(users, "count", list -> redis.execute(COUNT, list));
     }
 
     /** The numbers as they are now, in one round trip (0 = nothing yet). Empty if Redis fails. */

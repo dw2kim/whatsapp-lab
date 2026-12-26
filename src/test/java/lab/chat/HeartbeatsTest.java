@@ -1,6 +1,7 @@
 package lab.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.socket.WebSocketSession;
 
 import lab.TestcontainersConfig;
@@ -39,6 +41,9 @@ class HeartbeatsTest {
 
     @Autowired
     Router router;
+
+    @Autowired
+    StringRedisTemplate redis;
 
     final HttpClient http = HttpClient.newHttpClient();
 
@@ -98,6 +103,51 @@ class HeartbeatsTest {
             bob.send("{\"type\":\"ack\",\"messageId\":" + messageId + "}");
         }
         assertThat(bob.closed()).isNotDone();
+    }
+
+    /** The same while he is connected and asks for his inbox (step 7). */
+    @Test
+    void slowClientIsNotClosedDuringABigSync() throws Exception {
+        int messages = 2_000;
+        long chatId = store.createChat("h6-alice", "x", List.of("h6-bob")).chatId();
+        TestClient bob = new TestClient(http, port, "h6-bob", json, 3).awaitSynced();
+        bob.next();                                        // chatUpdate
+        for (int i = 0; i < messages; i++) {
+            store.saveMessage("h6-alice", chatId, "x".repeat(5_000));
+        }
+        bob.send("{\"type\":\"sync\"}");
+        for (int i = 0; i < messages; i++) {
+            long messageId = bob.next().get("messageId").asLong();
+            bob.send("{\"type\":\"ack\",\"messageId\":" + messageId + "}");
+        }
+        assertThat(bob.closed()).isNotDone();
+    }
+
+    /**
+     * Step 7: Redis restarts empty and the counter climbs back to bob's number before the next
+     * ping. The totals match again, but numbers 1 and 2 after "synced 2" give it away.
+     */
+    @Test
+    void restartedCounterDoesNotHideAMissedMessage() throws Exception {
+        long chatId = store.createChat("h7-alice", "x", List.of("h7-bob")).chatId();
+        redis.opsForValue().set("seq:h7-bob", "2");
+        TestClient bob = connect("h7-bob").awaitSynced();
+        bob.syncWhenBehind();
+        bob.next();                                        // chatUpdate
+        TestClient alice = connect("h7-alice").awaitSynced();
+        alice.next();                                      // chatUpdate
+
+        redis.delete("seq:h7-bob");
+        long missed = store.saveMessage("h7-alice", chatId, "not counted, not pushed").messageId();
+        for (int i = 0; i < 2; i++) {
+            alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
+        }
+        for (int i = 0; i < 6; i++) {                      // the two live ones come again with the sync
+            if (bob.next().get("messageId").asLong() == missed) {
+                return;
+            }
+        }
+        fail("bob never got the missed message");
     }
 
     /** An old socket that died while waiting to register must not take the new one's place. */

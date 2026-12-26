@@ -39,10 +39,8 @@ public class ChatClient {
         long userSeq = m.find() ? Long.parseLong(m.group(1)) : -1;     // -1 = no number
         if (text.startsWith("{\"type\":\"ping\"")) {
             send(ws, "{\"type\":\"pong\"}");               // step 6: "still here"
-            if (userSeq >= 0 && userSeq != base + live && !syncing) {
-                System.out.println("-- I have " + Math.max(0, base + live) + ", the ping says " + userSeq + ": asking for my inbox");
-                syncing = true;
-                send(ws, "{\"type\":\"sync\"}");
+            if (userSeq >= 0 && userSeq != base + live) {
+                sync(ws, "I have " + Math.max(0, base + live) + ", the ping says " + userSeq);
             }
             return;
         }
@@ -52,8 +50,18 @@ public class ChatClient {
             syncing = false;
         } else if (userSeq > base && base >= 0) {
             live++;
+        } else if (userSeq >= 0 && base >= 0) {
+            sync(ws, "I had " + base + " and now get number " + userSeq);   // the counter restarted
         }
         System.out.println("<- " + text);
+    }
+
+    static void sync(WebSocket ws, String why) {
+        if (!syncing) {
+            System.out.println("-- " + why + ": asking for my inbox");
+            syncing = true;
+            send(ws, "{\"type\":\"sync\"}");
+        }
     }
 
     public static void main(String[] args) throws Exception {
