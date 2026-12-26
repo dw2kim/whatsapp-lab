@@ -1,5 +1,8 @@
 # Step 02: The naive chat server
 
+**In the source:** Step 2 is high-level design. In the PDF it's High-Level Design 1: "Users should be
+able to start group chats with multiple participants (limit 100)" and 2: "Users should be able to
+send/receive messages."
 **Design link:** `docs/design/04-high-level-design.md` sections 1-2, `03-api.md`,
 `02-core-entities.md` (data model)
 **Idea in one sentence:** one server keeps a map `userId -> open WebSocket` in memory; to send,

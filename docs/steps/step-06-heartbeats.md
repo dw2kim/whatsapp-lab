@@ -1,5 +1,7 @@
 # Step 06: Dead connections: heartbeats
 
+**In the source:** Step 6 is a deep dive. In the PDF it's Deep Dive 3: "What happens if the WebSocket
+connection fails?"
 **Design link:** `docs/design/05-deep-dives.md` section 4, `03-api.md` (`ping`, `pong`)
 **Idea in one sentence:** an open socket does not prove anyone is there, so the server asks every
 10 s, and closes the socket if nothing comes back within 5 s.

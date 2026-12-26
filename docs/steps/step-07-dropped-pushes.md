@@ -1,5 +1,7 @@
 # Step 07: Dropped pushes: a sequence number in the heartbeat
 
+**In the source:** Step 7 is a deep dive. In the PDF it's Deep Dive 4: "What happens if Redis fails to
+deliver a message?"
 **Design link:** `docs/design/05-deep-dives.md` section 5, `03-api.md` (`ping`, `sync`, `synced`), ADR-0005
 **Idea in one sentence:** every ping tells bob how many messages he should have; if he counted
 fewer, he asks for his inbox.

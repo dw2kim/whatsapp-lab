@@ -1,5 +1,8 @@
 # Step 01: The problem, on paper
 
+**In the source:** Step 1 is the paper part. In the PDF it's four sections: "Functional
+Requirements", "Non-Functional Requirements", "Defining the Core Entities" and "API or System
+Interface".
 **Design link:** `docs/design/00-approach.md`, `01-requirements.md`, `02-core-entities.md`,
 `03-api.md` (and a first look at `04` and `05`)
 **Idea in one sentence:** a chat app is easy while everyone is online on one server; the hard

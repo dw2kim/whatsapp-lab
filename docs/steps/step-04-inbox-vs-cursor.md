@@ -1,5 +1,7 @@
 # Step 04: Fix it two ways: inbox + ack vs sequence cursor
 
+**In the source:** Step 4 is high-level design. In the PDF it's High-Level Design 3: "Users should be
+able to receive messages sent while they are not online (up to 30 days)."
 **Design link:** `docs/design/04-high-level-design.md` section 3,
 `docs/design/05-deep-dives.md` section 1, `03-api.md` (`ack`, `sync`), ADR-0003
 **Idea in one sentence:** the server must remember who still needs what: either one inbox row
