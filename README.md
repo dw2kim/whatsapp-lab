@@ -30,6 +30,8 @@ template (see [`KICKOFF.md`](KICKOFF.md)).
 Not built (notes only): media and blob storage, consistent hashing, Kafka per user. Why, per
 item: [`docs/design/00-approach.md`](docs/design/00-approach.md).
 
+What each step involves, 1-3 lines each: [`docs/steps/_overview.md`](docs/steps/_overview.md).
+
 Each step: one idea, short notes in `docs/steps/`, and three "what to understand" bullets.
 
 ## What is already here

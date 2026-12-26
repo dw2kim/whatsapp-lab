@@ -1,5 +1,7 @@
 # Step 05: Two servers: break it, then fix with Redis Pub/Sub
 
+**In the source:** Step 5 is a deep dive. In the PDF it's Deep Dive 1: "How can we handle billions of
+simultaneous users?"
 **Design link:** `docs/design/05-deep-dives.md` section 3, ADR-0004
 **Idea in one sentence:** a server can only push to its own sockets, so with two servers it needs
 a way to reach the one that holds bob: publish to bob's channel, and whoever has him listens.

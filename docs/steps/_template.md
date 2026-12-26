@@ -1,5 +1,6 @@
 # Step NN: <title>
 
+**In the source:** Step N is a <stage, e.g. deep dive>. In the PDF it's <section>: "<exact heading>".
 **Design link:** `docs/design/0X-....md` section ...
 **Idea in one sentence:** ...
 
@@ -10,8 +11,7 @@
 ## How to run it
 
 Say for every command: which terminal (Terminal 1 = app, Terminal 2 = everything else),
-which folder and branch, and what you should see. One command per code block, except a
-command that reaches the app on the host from Docker (k6): give both variants in one block.
+which folder and branch, and what you should see. One command per code block.
 
 ### 0. Once, before you start
 

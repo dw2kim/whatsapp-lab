@@ -1,5 +1,8 @@
 # Step 03: Break it: offline users lose messages
 
+**In the source:** Step 3 is the "break it" step. It has no section of its own in the PDF; it shows
+why High-Level Design 3 is needed: "Users should be able to receive messages sent while they are
+not online (up to 30 days)."
 **Design link:** `docs/design/05-deep-dives.md` section 1
 **Idea in one sentence:** take recipients offline part of the time and count it: every message
 sent while a recipient has no socket is stored, answered SUCCESS, and never delivered.

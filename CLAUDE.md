@@ -71,6 +71,13 @@ optimization or short-lived state, never the record.
   table (e.g. "200 users, 20 items -> 20 sold, 180 rejected, p95 = ...").
 - **Every step ends with notes** in `docs/steps/step-NN-<slug>.md` using
   `docs/steps/_template.md`. Update the status column in `README.md`.
+- **Say where each step comes from in the source**, both in chat when the step is created and
+  as the "In the source" line at the top of its notes. Example: `Step 6 is a deep dive. In the
+  PDF it's Deep Dive 3: "What happens if the WebSocket connection fails?"` Open the file in
+  `source/` and read the heading each time; never quote it from memory. Quote the heading
+  only. If the step has no matching section, or the file is missing, say that instead.
+- **`docs/steps/_overview.md` lists every planned step**, 1-3 lines each. When the plan
+  changes, update it in the same change.
 - **Decisions get a short ADR** in `docs/decisions/` (template: `docs/decisions/_template.md`)
   when we pick between real alternatives.
 - **Keep vocabulary consistent** with the design docs. Entities: user, chat, chat participant,
