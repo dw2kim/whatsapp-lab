@@ -13,7 +13,10 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
-/** GET /ws?userId=alice upgrades to a WebSocket. No login: the query parameter is the user (lab only). */
+/**
+ * GET /ws?userId=alice&clientId=phone upgrades to a WebSocket. No login: the query parameters are
+ * the user and their device (lab only). Without clientId it is "main".
+ */
 @Configuration
 @EnableWebSocket
 class WebSocketConfig implements WebSocketConfigurer {
@@ -27,23 +30,25 @@ class WebSocketConfig implements WebSocketConfigurer {
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws")
-                .addInterceptors(new UserIdFromQuery())
+                .addInterceptors(new IdsFromQuery())
                 .setAllowedOrigins("*");
     }
 
     /** Reads userId from the query string; answers 400 and refuses the upgrade if it is missing. */
-    static class UserIdFromQuery implements HandshakeInterceptor {
+    static class IdsFromQuery implements HandshakeInterceptor {
 
         @Override
         public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                 WebSocketHandler wsHandler, Map<String, Object> attributes) {
-            String userId = UriComponentsBuilder.fromUri(request.getURI()).build()
-                    .getQueryParams().getFirst("userId");
+            var query = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams();
+            String userId = query.getFirst("userId");
+            String clientId = query.getFirst("clientId");
             if (userId == null || userId.isBlank()) {
                 response.setStatusCode(HttpStatus.BAD_REQUEST);
                 return false;
             }
             attributes.put(ChatSocketHandler.USER_ID, userId);
+            attributes.put(ChatSocketHandler.CLIENT_ID, clientId == null || clientId.isBlank() ? "main" : clientId);
             return true;
         }
 

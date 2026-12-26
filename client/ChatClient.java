@@ -1,6 +1,7 @@
 // A tiny terminal chat client. No install: Java runs this one file directly.
 //
 //   java client/ChatClient.java alice
+//   java client/ChatClient.java alice/phone          one of her devices (step 8); default: main
 //   java client/ChatClient.java alice ws://localhost:8080
 //
 // Type one JSON command per line and press Enter. Everything the server sends is printed
@@ -12,6 +13,8 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.regex.Matcher;
@@ -34,6 +37,10 @@ public class ChatClient {
     static long live = 0;
     static boolean syncing = false;
 
+    static final Pattern SENT = Pattern.compile("^\\{\"type\":\"(?:sendMessage|createChat)\",\"status\":\"SUCCESS\",\"((?:messageId|chatId)\":\\d+)");
+    static final Pattern ECHO = Pattern.compile("^\\{\"type\":\"(?:newMessage\",\"chatId\":\\d+|chatUpdate\"),\"((?:messageId|chatId)\":\\d+)");
+    static final Set<String> mine = new HashSet<>();
+
     static void received(WebSocket ws, String text) {
         Matcher m = USER_SEQ.matcher(text);
         long userSeq = m.find() ? Long.parseLong(m.group(1)) : -1;     // -1 = no number
@@ -53,6 +60,14 @@ public class ChatClient {
         } else if (userSeq >= 0 && base >= 0) {
             sync(ws, "I had " + base + " and now get number " + userSeq);   // the counter restarted
         }
+        // Step 8: what we send or create comes back, because our other devices need it. Hide it.
+        Matcher sent = SENT.matcher(text);
+        Matcher echo = ECHO.matcher(text);
+        if (sent.find()) {
+            mine.add(sent.group(1));
+        } else if (echo.find() && mine.remove(echo.group(1))) {
+            return;
+        }
         System.out.println("<- " + text);
     }
 
@@ -66,13 +81,13 @@ public class ChatClient {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.out.println("usage: java client/ChatClient.java <userId> [ws://localhost:8080]");
+            System.out.println("usage: java client/ChatClient.java <userId>[/<clientId>] [ws://localhost:8080]");
             return;
         }
         String userId = args[0];
         String base = args.length > 1 ? args[1] : "ws://localhost:8080";
         WebSocket ws = HttpClient.newHttpClient().newWebSocketBuilder()
-                .buildAsync(URI.create(base + "/ws?userId=" + userId), new WebSocket.Listener() {
+                .buildAsync(URI.create(base + "/ws?userId=" + userId.replace("/", "&clientId=")), new WebSocket.Listener() {
                     final StringBuilder partial = new StringBuilder();
 
                     @Override

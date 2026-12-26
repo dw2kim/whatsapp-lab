@@ -52,7 +52,7 @@ export default function (data) {
         }, 200);
       } else if (msg.type === 'sendMessage') {
         msg.status === 'SUCCESS' ? stored.add(1) : failed.add(1);
-      } else if (msg.type === 'newMessage') {
+      } else if (msg.type === 'newMessage' && msg.senderId !== me) {   // step 8: not our own echo
         received.add(1);
         delivery.add(Date.now() - Number(msg.body));
       }

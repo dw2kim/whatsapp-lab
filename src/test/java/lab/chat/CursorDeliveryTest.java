@@ -114,6 +114,24 @@ class CursorDeliveryTest {
         assertThat(seqs).containsExactlyElementsOf(LongStream.rangeClosed(1, 100).boxed().toList());
     }
 
+    /** Step 8 for free: each device keeps its own cursor, so the server need not know about them. */
+    @Test
+    void everyDeviceSyncsFromItsOwnCursor() throws Exception {
+        TestClient alice = connect("c8-alice");
+        alice.send("{\"type\":\"createChat\",\"participants\":[\"c8-bob\"],\"name\":\"trip\"}");
+        long chatId = alice.next().get("chatId").asLong();
+        alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"one\"}");
+        alice.next();
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
+        for (String device : new String[] {"c8-bob/phone", "c8-bob/laptop"}) {
+            TestClient bob = connect(device);
+            bob.next();                                    // chatUpdate
+            bob.send("{\"type\":\"sync\",\"chatId\":" + chatId + ",\"afterSeq\":0}");
+            assertThat(bob.next().get("body").asString()).isEqualTo("one");
+            bob.close();
+        }
+    }
+
     TestClient connect(String userId) {
         return new TestClient(http, port, userId, json);
     }

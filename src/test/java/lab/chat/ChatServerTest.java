@@ -227,7 +227,8 @@ class ChatServerTest {
         bob.next();                                        // chatUpdate
         WebSocketSession alice = mock(WebSocketSession.class);
         when(alice.isOpen()).thenReturn(true);
-        when(alice.getAttributes()).thenReturn(new HashMap<>(Map.of(ChatSocketHandler.USER_ID, "t8-alice")));
+        when(alice.getAttributes()).thenReturn(new HashMap<>(Map.of(
+                ChatSocketHandler.USER_ID, "t8-alice", ChatSocketHandler.CLIENT_ID, "main")));
         handler.afterConnectionEstablished(alice);
         doThrow(new IOException("connection reset")).when(alice).sendMessage(any());
 
@@ -261,7 +262,7 @@ class ChatServerTest {
         TestClient bob = new TestClient(http, port, "t10-bob", json, 3).awaitSynced();
         bob.next();                                        // chatUpdate
         for (int i = 0; i < messages; i++) {
-            store.saveMessage("t10-alice", chatId, "x".repeat(5_000));
+            store.saveMessage("t10-alice", "main", chatId, "x".repeat(5_000));
         }
         Thread live = Thread.ofVirtual().start(() -> {
             while (!Thread.currentThread().isInterrupted()) {

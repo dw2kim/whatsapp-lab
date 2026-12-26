@@ -19,13 +19,13 @@ class LocalRouter implements Router {
     }
 
     @Override
-    public void register(String userId, WebSocketSession session) {
-        sockets.register(userId, session);
+    public void register(String userId, String clientId, WebSocketSession session) {
+        sockets.register(userId, clientId, session);
     }
 
     @Override
-    public void unregister(String userId, WebSocketSession session) {
-        sockets.unregister(userId, session);
+    public void unregister(String userId, String clientId, WebSocketSession session) {
+        sockets.unregister(userId, clientId, session);
     }
 
     @Override

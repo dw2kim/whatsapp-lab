@@ -84,7 +84,7 @@ optimization or short-lived state, never the record.
   message, inbox entry, client. Delivery words: **stored** (committed, sender got SUCCESS),
   **pushed** (written to a socket), **delivered** (client sent `ack`), **lost** (stored but
   never delivered). Commands: `createChat`, `sendMessage`, `newMessage`, `chatUpdate`, `ack`, `sync`,
-  `synced`, `ping`, `pong`.
+  `synced`, `ping`, `pong`, `removeClient`.
 
 ## Scope
 
@@ -151,6 +151,8 @@ HEARTBEAT=0s ./mvnw spring-boot:run   # step 6: heartbeats off (the break); defa
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/heartbeats.js   # step 6: half the users go silent, time until the server notices
 DROP=0.2 ./mvnw spring-boot:run   # step 7: drop 20 % of the pub/sub pushes on purpose; default 0
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e RECOVER=heartbeat grafana/k6 run - < load/dropped.js   # step 7: RECOVER=heartbeat (default) | poll | none, time to get a dropped message
+java client/ChatClient.java alice/phone   # step 8: one of alice's devices (clientId); default "main"
+docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e DEVICES=own grafana/k6 run - < load/devices.js   # step 8: DEVICES=own (default) | shared (the break), does the laptop get what the phone got
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

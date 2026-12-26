@@ -172,6 +172,18 @@ sending client, and the server also publishes to the sender's own channel.
 **Lab:** build it. **Measure:** a user with 2 clients, one offline -> both end with every
 message.
 
+Step 8 (`load/devices.js`, 50 pairs, 2 devices each, laptops off while the phones talk, 3 runs of
+2000 messages each):
+
+| Inbox | Stored | Phone got | Recipient's laptop got | Sender's laptop got | Inbox rows per message |
+| --- | --- | --- | --- | --- | --- |
+| shared by both devices | 6000 | 6000 | 0 | 0 | 1 |
+| per client | 6000 | 6000 | 6000 | 6000 | 3 |
+
+Two cases the source does not mention: a user without any client yet (one unclaimed row, taken by
+the first client), and a removed client that still had undelivered messages (they move to the client
+that removes it). See ADR-0006.
+
 ---
 
 ## Section 7: Last seen (step 9)

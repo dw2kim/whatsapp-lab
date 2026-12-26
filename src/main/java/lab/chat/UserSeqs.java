@@ -14,9 +14,13 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 /**
- * Step 7: one counter per user in Redis, "seq:bob" = how many messages were ever stored for bob
+ * Step 7: one counter per user in Redis, "seq:bob" = how many messages were ever stored in bob's chats,
+ * his own included
  * (docs/design/05-deep-dives.md section 5). Every ping carries it. A client that counted fewer
  * knows that Pub/Sub dropped something, and asks for its inbox.
+ *
+ * One counter for all of a user's clients (step 8): each push goes to all of them, also to the one
+ * that sent the message, so they all count the same.
  *
  * Only a hint: the inbox (Postgres) is the record. If Redis is down or loses the counter, the
  * worst case is a useless sync or a late message. Not used with DELIVERY=cursor or naive.
