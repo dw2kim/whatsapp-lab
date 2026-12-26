@@ -41,12 +41,35 @@ final class Protocol {
 
     // Server -> client: pushes.
 
-    /** seq is left out of the JSON unless DELIVERY=cursor. */
+    /**
+     * seq = number in the chat, only with DELIVERY=cursor (step 4). userSeq = number among all the
+     * recipient's messages, only on a live push (step 7). Left out of the JSON when null.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record NewMessage(String type, long chatId, long messageId, String senderId, String body,
-            OffsetDateTime createdAt, Long seq) {
+            OffsetDateTime createdAt, Long seq, Long userSeq) {
+        NewMessage(ChatStore.StoredMessage m, Long userSeq) {
+            this("newMessage", m.chatId(), m.messageId(), m.senderId(), m.body(), m.createdAt(), m.seq(), userSeq);
+        }
+
         NewMessage(ChatStore.StoredMessage m) {
-            this("newMessage", m.chatId(), m.messageId(), m.senderId(), m.body(), m.createdAt(), m.seq());
+            this(m, null);
+        }
+    }
+
+    /** Step 7: "answer me, and by the way, your messages are numbered up to userSeq". */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Ping(String type, Long userSeq) {
+        Ping(Long userSeq) {
+            this("ping", userSeq);
+        }
+    }
+
+    /** Step 7: the inbox was just pushed. You have everything up to userSeq. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Synced(String type, Long userSeq) {
+        Synced(Long userSeq) {
+            this("synced", userSeq);
         }
     }
 

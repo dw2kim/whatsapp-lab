@@ -3,6 +3,8 @@ package lab.chat;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.LockSupport;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,13 +34,16 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private final Sockets sockets;
     private final Router router;
     private final Heartbeats heartbeats;
+    private final UserSeqs userSeqs;
     private final JsonMapper json;
 
-    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats, JsonMapper json) {
+    ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats,
+            UserSeqs userSeqs, JsonMapper json) {
         this.store = store;
         this.sockets = sockets;
         this.router = router;
         this.heartbeats = heartbeats;
+        this.userSeqs = userSeqs;
         this.json = json;
     }
 
@@ -59,17 +64,36 @@ class ChatSocketHandler extends TextWebSocketHandler {
         for (ChatStore.NewChat chat : store.chatsOf(userId)) {
             out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.ChatUpdate(chat))));
         }
-        int waiting = 0;
-        if (store.delivery() == Delivery.INBOX) {
-            for (ChatStore.StoredMessage m : store.inbox(userId)) {
-                out.sendMessage(new TextMessage(json.writeValueAsString(new Protocol.NewMessage(m))));
-                waiting++;
-            }
-        }
+        int waiting = store.delivery() == Delivery.INBOX ? pushInbox(session) : 0;
         // Only now: the server reads nothing from this client, no pong either, until this method
         // returns. Started earlier, a slow client with a big inbox is closed on every reconnect.
         heartbeats.opened(out);
         log.info("{} connected (online: {}, pushed from inbox: {})", userId, sockets.online(), waiting);
+    }
+
+    /** Everything the client has not acked, then "synced". On connect, and when it asks (step 7). */
+    private int pushInbox(WebSocketSession session) throws IOException {
+        String userId = userId(session);
+        // The number first, the inbox second. The other way round, a message stored in between
+        // would be counted in the number but missing from the inbox: missed for good.
+        Long userSeq = userSeqs.current(List.of(userId)).get(userId);
+        List<ChatStore.StoredMessage> waiting = store.inbox(userId);
+        for (ChatStore.StoredMessage m : waiting) {
+            waitForEmptyBuffer(out(session));
+            reply(session, new Protocol.NewMessage(m));
+        }
+        reply(session, new Protocol.Synced(userSeq));
+        return waiting.size();
+    }
+
+    /**
+     * While another thread (a live push) is writing to a slow client, our writes do not block, they
+     * pile up in the decorator's buffer, and over 64 KB it closes the socket. So let it drain.
+     */
+    private static void waitForEmptyBuffer(ConcurrentWebSocketSessionDecorator out) {
+        while (out.isOpen() && out.getBufferSize() > 0) {
+            LockSupport.parkNanos(1_000_000);              // 1 ms
+        }
     }
 
     @Override
@@ -131,19 +155,26 @@ class ChatSocketHandler extends TextWebSocketHandler {
             reply(session, new Protocol.Failed("sendMessage", f.getMessage()));
             return;
         }
-        reply(session, new Protocol.MessageStored(m.messageId()));
+        try {
+            reply(session, new Protocol.MessageStored(m.messageId()));
+        } finally {
+            // Also when the sender is gone: the message is stored, so its recipients must hear.
+            countAndPush(m);
+        }
+    }
 
+    private void countAndPush(ChatStore.StoredMessage m) {
         // Push to whoever is online right now. Best effort in every mode: with inbox or cursor
         // the message is also remembered, so a failed push is caught up on reconnect.
-        String push = json.writeValueAsString(new Protocol.NewMessage(m));
+        List<String> recipients = m.participants().stream().filter(user -> !user.equals(m.senderId())).toList();
+        Map<String, Long> seqs = userSeqs.next(recipients);
         List<String> pushed = new ArrayList<>();
         List<String> notOnline = new ArrayList<>();
-        for (String user : m.participants()) {
-            if (!user.equals(userId)) {
-                (router.push(user, push) ? pushed : notOnline).add(user);
-            }
+        for (String user : recipients) {
+            String push = json.writeValueAsString(new Protocol.NewMessage(m, seqs.get(user)));
+            (router.push(user, push) ? pushed : notOnline).add(user);
         }
-        log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), userId, pushed, notOnline);
+        log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), m.senderId(), pushed, notOnline);
     }
 
     /** Option A: the client has the message; its inbox row can go. Ignored in other modes. */
@@ -153,10 +184,17 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    /** Option B: push every message of the chat after the client's cursor, in seq order. */
+    /**
+     * "What did I miss?" Option A (step 7): the inbox again. Option B: every message of the chat
+     * after the client's cursor, in seq order.
+     */
     private void sync(WebSocketSession session, Protocol.Command cmd) throws IOException {
+        if (store.delivery() == Delivery.INBOX) {
+            syncInbox(session);
+            return;
+        }
         if (store.delivery() != Delivery.CURSOR) {
-            reply(session, new Protocol.Failed("sync", "sync needs DELIVERY=cursor"));
+            reply(session, new Protocol.Failed("sync", "sync needs DELIVERY=inbox or cursor"));
             return;
         }
         List<ChatStore.StoredMessage> missed;
@@ -171,6 +209,21 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    private void syncInbox(WebSocketSession session) throws IOException {
+        String userId = userId(session);
+        WebSocketSession out = out(session);
+        if (!sockets.isCurrent(userId, out)) {
+            return;                                        // an old socket; see Heartbeats.pingAll
+        }
+        // As on connect: no pong is read until the inbox is pushed, so stop waiting for one.
+        heartbeats.closed(out);
+        try {
+            log.info("{} is behind and asked for its inbox: {} pushed", userId, pushInbox(session));
+        } finally {
+            heartbeats.opened(out);
+        }
+    }
+
     private void reply(WebSocketSession session, Object body) throws IOException {
         out(session).sendMessage(new TextMessage(json.writeValueAsString(body)));
     }
@@ -179,7 +232,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         return (String) session.getAttributes().get(USER_ID);
     }
 
-    private static WebSocketSession out(WebSocketSession session) {
-        return (WebSocketSession) session.getAttributes().get(OUT);
+    private static ConcurrentWebSocketSessionDecorator out(WebSocketSession session) {
+        return (ConcurrentWebSocketSessionDecorator) session.getAttributes().get(OUT);
     }
 }

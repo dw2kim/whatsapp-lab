@@ -36,6 +36,11 @@ class Sockets {
         return byUser.containsKey(userId);
     }
 
+    /** Is this the user's newest socket here? An older one gets no pushes any more. */
+    boolean isCurrent(String userId, WebSocketSession session) {
+        return byUser.get(userId) == session;
+    }
+
     int online() {
         return byUser.size();
     }

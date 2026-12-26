@@ -2,14 +2,24 @@ package lab.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
@@ -17,7 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
 
 import lab.TestcontainersConfig;
 import tools.jackson.databind.JsonNode;
@@ -36,6 +50,21 @@ class ChatServerTest {
 
     @Autowired
     JdbcClient db;
+
+    @Autowired
+    ChatStore store;
+
+    @Autowired
+    ChatSocketHandler handler;
+
+    @Autowired
+    Router router;
+
+    @Autowired
+    UserSeqs userSeqs;
+
+    @Autowired
+    RedisConnectionFactory redis;
 
     final HttpClient http = HttpClient.newHttpClient();
 
@@ -188,5 +217,74 @@ class ChatServerTest {
 
     TestClient connect(String userId) {
         return new TestClient(http, port, userId, json);
+    }
+
+    /** Alice's network dies right after the commit. She gets no SUCCESS, but bob is still told. */
+    @Test
+    void messageIsPushedAndCountedEvenIfTheSenderIsGone() throws Exception {
+        long chatId = store.createChat("t8-alice", "x", List.of("t8-bob")).chatId();
+        TestClient bob = connect("t8-bob").awaitSynced();
+        bob.next();                                        // chatUpdate
+        WebSocketSession alice = mock(WebSocketSession.class);
+        when(alice.isOpen()).thenReturn(true);
+        when(alice.getAttributes()).thenReturn(new HashMap<>(Map.of(ChatSocketHandler.USER_ID, "t8-alice")));
+        handler.afterConnectionEstablished(alice);
+        doThrow(new IOException("connection reset")).when(alice).sendMessage(any());
+
+        assertThatThrownBy(() -> handler.handleMessage(alice, new TextMessage(
+                "{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}")))
+                .isInstanceOf(IOException.class);
+
+        JsonNode msg = bob.next();
+        assertThat(msg.get("body").asString()).isEqualTo("hi");
+        assertThat(msg.get("userSeq").asLong()).isEqualTo(1);
+    }
+
+    /** One shared connection for all counting, not a new one per message. */
+    @Test
+    void countingDoesNotOpenRedisConnections() {
+        assertThat(userSeqs.next(List.of("t9-bob", "t9-carol"))).containsEntry("t9-carol", 1L);
+        long before = redisConnectionsEver();
+        for (int i = 0; i < 50; i++) {
+            userSeqs.next(List.of("t9-bob", "t9-carol"));
+        }
+        assertThat(redisConnectionsEver() - before).isLessThan(5);
+        assertThat(userSeqs.current(List.of("t9-bob", "t9-carol", "t9-new")))
+                .isEqualTo(Map.of("t9-bob", 51L, "t9-carol", 51L, "t9-new", 0L));
+    }
+
+    /** Live pushes from other threads hold the socket; the inbox must wait, not fill the buffer. */
+    @Test
+    void livePushesDuringABigSyncDoNotOverflowTheBuffer() throws Exception {
+        int messages = 1_000;
+        long chatId = store.createChat("t10-alice", "x", List.of("t10-bob")).chatId();
+        TestClient bob = new TestClient(http, port, "t10-bob", json, 3).awaitSynced();
+        bob.next();                                        // chatUpdate
+        for (int i = 0; i < messages; i++) {
+            store.saveMessage("t10-alice", chatId, "x".repeat(5_000));
+        }
+        Thread live = Thread.ofVirtual().start(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                router.push("t10-bob", "{\"type\":\"live\"}");
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            }
+        });
+        try {
+            bob.send("{\"type\":\"sync\"}");
+            for (int got = 0; got < messages; ) {
+                if (bob.next().get("type").asString().equals("newMessage")) {
+                    got++;
+                }
+            }
+            assertThat(bob.closed()).isNotDone();
+        } finally {
+            live.interrupt();
+        }
+    }
+
+    long redisConnectionsEver() {
+        try (RedisConnection connection = redis.getConnection()) {
+            return Long.parseLong(connection.serverCommands().info("stats").getProperty("total_connections_received"));
+        }
     }
 }

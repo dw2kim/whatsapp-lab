@@ -1,9 +1,11 @@
 package lab.chat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.data.redis.connection.Message;
@@ -34,10 +36,13 @@ class PubSubRouter implements Router, MessageListener {
 
     private final Sockets sockets;
     private final StringRedisTemplate redis;
+    private final double drop;
     private final RedisMessageListenerContainer subscriptions = new RedisMessageListenerContainer();
 
-    PubSubRouter(Sockets sockets, StringRedisTemplate redis, RedisConnectionFactory connections) {
+    PubSubRouter(Sockets sockets, StringRedisTemplate redis, RedisConnectionFactory connections,
+            @Value("${lab.pubsub.drop}") double drop) {
         this.sockets = sockets;
+        this.drop = drop;
         this.redis = redis;
         // One virtual thread per message, so one slow client does not hold up the others.
         // Two quick messages may swap places: order is best effort, clients sort by createdAt.
@@ -97,6 +102,11 @@ class PubSubRouter implements Router, MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         String channel = new String(message.getChannel(), StandardCharsets.UTF_8);
+        if (ThreadLocalRandom.current().nextDouble() < drop) {
+            // Step 7, on purpose. The sender's server cannot tell: PUBLISH answered 1.
+            log.info("push on {} dropped", channel);
+            return;
+        }
         sockets.push(channel.substring(PREFIX.length()), new String(message.getBody(), StandardCharsets.UTF_8));
     }
 

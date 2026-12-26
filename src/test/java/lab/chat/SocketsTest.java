@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -19,6 +20,8 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /** The real decorator over a fake network that is stuck. */
 class SocketsTest {
@@ -31,6 +34,7 @@ class SocketsTest {
     @BeforeEach
     void stuckNetwork() throws Exception {
         when(slow.isOpen()).thenReturn(true);
+        when(slow.getAttributes()).thenReturn(Map.of(ChatSocketHandler.USER_ID, "bob"));
         doAnswer(call -> {
             writing.countDown();
             unblock.await();
@@ -64,7 +68,8 @@ class SocketsTest {
     @Test
     void failedPingDisconnectsToo() throws Exception {
         // A minute to answer: whoever closes the socket in this test, it is not the pong timeout.
-        Heartbeats heartbeats = new Heartbeats(Duration.ofMillis(200), Duration.ofMinutes(1));
+        Heartbeats heartbeats = new Heartbeats(Duration.ofMillis(200), Duration.ofMinutes(1),
+                new Sockets(), mock(UserSeqs.class), new JsonMapper());
         try {
             Executors.newVirtualThreadPerTaskExecutor().submit(() -> {
                 bobsSocket.sendMessage(new TextMessage("first"));
