@@ -130,7 +130,7 @@ public class ChatStore {
             return;                                        // the usual case: a reconnect
         }
         // Two new clients of one user at the same moment: one waits here until the other commits.
-        db.sql("select 1 from pg_advisory_xact_lock(hashtext(?))").param(userId).query().singleValue();
+        lockClients(userId);
         List<String> clients = clients(userId);
         if (clients.size() >= MAX_CLIENTS && !clients.contains(clientId)) {
             throw new Failure("too many clients, remove one first");   // a close reason: max 123 bytes
@@ -149,6 +149,10 @@ public class ChatStore {
         if (removedBy.equals(clientId)) {
             throw new Failure("cannot remove the client you are using");
         }
+        lockClients(userId);                               // two clients may remove each other
+        if (!clients(userId).contains(removedBy)) {
+            throw new Failure("this client was removed");  // its inbox is gone, it cannot take over another
+        }
         int removed = db.sql("delete from client where user_id = ? and client_id = ?")
                 .params(userId, clientId)
                 .update();
@@ -164,6 +168,11 @@ public class ChatStore {
         db.sql("delete from inbox_entry where user_id = ? and client_id = ?")
                 .params(userId, clientId)
                 .update();
+    }
+
+    /** Until commit, nobody else adds or removes clients of this user. */
+    private void lockClients(String userId) {
+        db.sql("select 1 from pg_advisory_xact_lock(hashtext(?))").param(userId).query().singleValue();
     }
 
     private List<String> clients(String userId) {

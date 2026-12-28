@@ -113,6 +113,7 @@ class SeveralDevicesTest {
         TestClient alice = connect("s5-alice");
         long chatId = createChat(alice, "s5-bob");
         long messageId = send(alice, chatId);              // only the phone exists yet
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
 
         TestClient laptop = connect("s5-bob/laptop");
         laptop.next();                                     // chatUpdate
@@ -140,6 +141,38 @@ class SeveralDevicesTest {
         assertThat(phone.next().get("status").asString()).isEqualTo("SUCCESS");
         connect("s6-bob/watch");
         assertThat(clients("s6-bob")).containsExactly("laptop", "phone", "watch");
+    }
+
+    /** A removed phone stays connected. It must not remove the laptop: the laptop's inbox would go to nobody. */
+    @Test
+    void removedDeviceCannotRemoveAnother() throws Exception {
+        TestClient phone = connect("s8-bob/phone");
+        TestClient laptop = connect("s8-bob/laptop");
+        laptop.send("{\"type\":\"removeClient\",\"clientId\":\"phone\"}");
+        assertThat(laptop.next().get("status").asString()).isEqualTo("SUCCESS");
+
+        phone.send("{\"type\":\"removeClient\",\"clientId\":\"laptop\"}");
+        JsonNode reply = phone.next();
+        assertThat(reply.get("status").asString()).isEqualTo("FAILURE");
+        assertThat(reply.get("reason").asString()).isEqualTo("this client was removed");
+        assertThat(clients("s8-bob")).containsExactly("laptop");
+    }
+
+    /** It sends before it hears that it was refused. Stored without a SUCCESS, it would be sent again. */
+    @Test
+    void refusedDeviceCannotSend() throws Exception {
+        TestClient phone = connect("s9-alice/phone");
+        connect("s9-alice/laptop");
+        connect("s9-alice/tablet");
+        long chatId = createChat(phone, "s9-bob");
+        for (int i = 0; i < 10; i++) {
+            TestClient watch = new TestClient(http, port, "s9-alice/watch", json);
+            watch.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
+            assertThat(watch.closed().get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+        }
+        Thread.sleep(500);
+        assertThat(db.sql("select count(*) from message where chat_id = ?").param(chatId)
+                .query(Long.class).single()).isZero();
     }
 
     @Test

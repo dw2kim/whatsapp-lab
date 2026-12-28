@@ -86,5 +86,5 @@ Not built (source only): `modifyChatParticipants` (add / remove a user), and
 | `FAILURE` "chat not found" | `chatId` does not exist |
 | `FAILURE` "not a participant" | sender is not in the chat |
 | `FAILURE` "too many participants" | more than 100 |
-| `FAILURE` "client not found", "cannot remove the client you are using" | `removeClient` (step 8) |
+| `FAILURE` "client not found", "cannot remove the client you are using", "this client was removed" | `removeClient` (step 8) |
 | Socket closed by server | bad JSON, (step 6) no `pong` in time, or (step 8) a 4th client, code 1008 |

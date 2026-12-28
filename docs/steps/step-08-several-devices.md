@@ -18,11 +18,12 @@ own inbox.
   push goes to all the user's devices, also to the one that sent it, which drops it by message id.
 - `load/devices.js`: two devices per user, the laptops are off while the phones talk.
 - `SeveralDevicesTest`: each device gets everything, the sender's too; the limit holds when 12 new
-  devices come at once; a removed phone hands over what it never got.
+  devices come at once; a removed phone hands over what it never got, and cannot remove the laptop.
 
 Not here: history for a new device (it gets messages from the moment it is added), forgetting a
 device by itself after 30 days, and closing the socket of a device that you remove while it is
-online.
+online. Ids are not URL-decoded, so use simple ones: `my%20phone` is stored just like that, and
+`removeClient` with `my phone` does not find it.
 
 ## How to run it
 
@@ -309,7 +310,10 @@ tablet.
   did not show in step 4's numbers.
 - A device that you remove while it is online stays connected and still gets live pushes. It has no
   inbox any more, and on its next connect it counts as a new device. There is no login in this lab,
-  so nothing can stop it.
+  so nothing can stop it. It may not remove other devices, though: their messages would move to a
+  device that is not on the list, and wait there for nobody.
+- Closing a socket does not stop what is already on its way. A refused 4th device could still send:
+  the message was stored, but it never saw SUCCESS. So we ignore commands on a closed socket.
 
 ## In a real product
 

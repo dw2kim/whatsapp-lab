@@ -117,6 +117,9 @@ class ChatSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) throws IOException {
+        if (!session.isOpen()) {
+            return;                                        // we closed it (a 4th client); this was already on its way
+        }
         heartbeats.heardFrom(out(session));
         Protocol.Command cmd;
         try {

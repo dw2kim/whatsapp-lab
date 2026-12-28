@@ -107,6 +107,7 @@ class ChatServerTest {
         TestClient alice = connect("t4-alice");
         long chatId = createChat(alice, "t4-bob");
         long messageId = send(alice, chatId, "see you at 8");
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
         assertThat(inboxRows("t4-bob")).isEqualTo(1);
 
         TestClient bob = connect("t4-bob");
