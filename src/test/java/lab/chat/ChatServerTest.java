@@ -124,6 +124,7 @@ class ChatServerTest {
         TestClient alice = connect("t5-alice");
         long chatId = createChat(alice, "t5-bob");
         long messageId = send(alice, chatId, "hi");
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
 
         TestClient bob = connect("t5-bob");
         bob.next();                                        // chatUpdate

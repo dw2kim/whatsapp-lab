@@ -43,6 +43,7 @@ class CursorDeliveryTest {
             alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"" + body + "\"}");
             assertThat(alice.next().get("status").asString()).isEqualTo("SUCCESS");
         }
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
 
         TestClient bob = connect("c1-bob");
         JsonNode update = bob.next();
