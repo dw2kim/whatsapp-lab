@@ -217,15 +217,16 @@ class ChatServerTest {
         assertThat(json.readTree(res.body()).get("status").asString()).isEqualTo("UP");
     }
 
-    TestClient connect(String userId) {
-        return new TestClient(http, port, userId, json);
+    /** Waits for "synced": the socket opens a moment before the server knows the client. */
+    TestClient connect(String userId) throws InterruptedException {
+        return new TestClient(http, port, userId, json).awaitSynced();
     }
 
     /** Alice's network dies right after the commit. She gets no SUCCESS, but bob is still told. */
     @Test
     void messageIsPushedAndCountedEvenIfTheSenderIsGone() throws Exception {
         long chatId = store.createChat("t8-alice", "x", List.of("t8-bob")).chatId();
-        TestClient bob = connect("t8-bob").awaitSynced();
+        TestClient bob = connect("t8-bob");
         bob.next();                                        // chatUpdate
         WebSocketSession alice = mock(WebSocketSession.class);
         when(alice.isOpen()).thenReturn(true);
