@@ -43,3 +43,6 @@ devices got 6000 of 6000 messages, and the time to send did not change measurabl
   keeps collecting rows until someone removes it; the source's 30 days are not built.
 - A client must keep its id. A new id is a new device, and uses up one of the 3.
 - Every message costs one more counter and one more publish, for the sender.
+- Known gap: a client removed in the same few ms as a message is stored for it can keep that row, and
+  the message can be lost. Accepted for the lab; the fix for a real product is one row lock
+  ([step 8](../steps/step-08-several-devices.md), "In a real product").

@@ -311,6 +311,38 @@ tablet.
   inbox any more, and on its next connect it counts as a new device. There is no login in this lab,
   so nothing can stop it.
 
+## In a real product
+
+One known gap, left open on purpose to keep the lab's SQL simple. `saveMessage` and `removeClient`
+do not wait for each other:
+
+1. Alice sends. `saveMessage` sees only bob's phone and writes its inbox row, not committed yet.
+2. In those few ms bob's new laptop connects and removes the phone. The handover does not see the
+   row, so it moves nothing.
+3. `saveMessage` commits and alice gets SUCCESS. The row belongs to a phone that is gone.
+
+The live push usually still brings the message to the laptop. If that push is dropped too, `sync`
+does not find it: a stored message is lost, against our invariant. If the laptop was known before
+alice sent, it has its own row, and only a useless row stays behind.
+
+The fix is to lock the clients while we write their rows, in `saveMessage`:
+
+```sql
+with c as materialized (
+    select user_id, client_id from client
+    where user_id in (select user_id from chat_participant where chat_id = ?)
+    order by user_id, client_id
+    for key share)              -- nobody can delete these until we commit
+insert into inbox_entry (user_id, client_id, message_id)
+select p.user_id, coalesce(c.client_id, ''), ?
+from chat_participant p left join c on c.user_id = p.user_id
+where p.chat_id = ? and (p.user_id <> ? or c.client_id <> ?)
+```
+
+`removeClient` then waits for the messages being written, and hands their rows over too. Senders do
+not block each other: many can hold a `key share` lock at once. We tried it with a test that forces
+this timing: it fails without the lock and passes with it. We did not measure what it costs.
+
 ## What to understand
 
 1. **Delivery is per device, not per person.** "Bob has it" is not one fact but one per device, so
