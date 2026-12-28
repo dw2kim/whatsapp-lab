@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpClient;
 import java.util.List;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
@@ -167,7 +168,11 @@ class SeveralDevicesTest {
         long chatId = createChat(phone, "s9-bob");
         for (int i = 0; i < 10; i++) {
             TestClient watch = new TestClient(http, port, "s9-alice/watch", json);
-            watch.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
+            try {
+                watch.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
+            } catch (CompletionException e) {
+                // the close was faster: this one could not even send
+            }
             assertThat(watch.closed().get(5, TimeUnit.SECONDS)).isEqualTo(1008);
         }
         Thread.sleep(500);
