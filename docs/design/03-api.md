@@ -10,8 +10,8 @@ being asked. So, like the source, the client opens **one WebSocket** when the ap
 both sides send small JSON **commands** over it. (A custom protocol over TLS/TCP would also
 work; WebSocket is simpler to try.)
 
-Connection: `GET /ws?userId=alice` upgraded to a WebSocket. No login: the query parameter *is*
-the user (lab only).
+Connection: `GET /ws?userId=alice&clientId=phone` upgraded to a WebSocket. No login: the query
+parameters *are* the user and the device (lab only). Without `clientId` it is `main` (step 8).
 
 Every command is a JSON object with a `type`. Every command the server pushes gets an `ack`
 back from the client: that ack is what tells the server "delivered", not just "pushed".
@@ -26,6 +26,7 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | `sync` (option A) | `{}` | the inbox again as `newMessage`s, then `synced` | a push was dropped (step 7) |
 | `sync` (option B) | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4) |
 | `pong` | `{}` | nothing | answers `ping` (step 6) |
+| `removeClient` | `{"clientId": "phone"}` | `{"status": "SUCCESS"}`, then the inbox as for `sync`; or `FAILURE` | a lost device (step 8, option A) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
 
@@ -42,12 +43,16 @@ from pushes. The creator is in the chat too: `participants` lists the others (st
 | `ping` | `{"userSeq": 17}` | `pong` within 5 s, or the server closes the socket (4500 "no pong"); `sync` if the client's own count is not 17 | find dead connections (step 6), dropped pushes (step 7) |
 | `synced` | `{"userSeq": 17}` | nothing | option A: the inbox was just pushed, the client has everything up to 17 (step 7) |
 
+From step 8, `newMessage` and `chatUpdate` go to every client of every participant, also to the client
+that sent the command. It drops them by message id or chat id.
+
 `chatUpdate` is best effort, not stored in the inbox: on connect the server sends one
 `chatUpdate` per chat the user is in, read from `chat_participant`. So a user who was offline
 when a chat was created still learns about it.
 
 On connect, in this order (step 4):
 
+0. Remember the client if it is new (step 8, option A); refuse a 4th one.
 1. Register the socket (from step 5: subscribe to the user's pub/sub channel).
 2. Send `chatUpdate` for each of the user's chats.
 3. Read the inbox and push everything still waiting (option A). With option B the client
@@ -81,4 +86,5 @@ Not built (source only): `modifyChatParticipants` (add / remove a user), and
 | `FAILURE` "chat not found" | `chatId` does not exist |
 | `FAILURE` "not a participant" | sender is not in the chat |
 | `FAILURE` "too many participants" | more than 100 |
-| Socket closed by server | bad JSON, or (step 6) no `pong` in time |
+| `FAILURE` "client not found", "cannot remove the client you are using", "this client was removed" | `removeClient` (step 8) |
+| Socket closed by server | bad JSON, (step 6) no `pong` in time, or (step 8) a 4th client, code 1008 |

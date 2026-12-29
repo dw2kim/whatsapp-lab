@@ -59,11 +59,11 @@ class PubSubRouter implements Router, MessageListener {
 
     /** synchronized: a closing old socket must not unsubscribe the new one's channel. */
     @Override
-    public synchronized void register(String userId, WebSocketSession session) {
+    public synchronized void register(String userId, String clientId, WebSocketSession session) {
         if (!session.isOpen()) {
             return;                                        // died while waiting here; must not replace a newer one
         }
-        sockets.register(userId, session);
+        sockets.register(userId, clientId, session);
         try {
             // Returns after Redis confirmed. Only then may the caller read the inbox: a message
             // stored after that read is published to a channel we already listen to.
@@ -74,10 +74,10 @@ class PubSubRouter implements Router, MessageListener {
     }
 
     @Override
-    public synchronized void unregister(String userId, WebSocketSession session) {
-        sockets.unregister(userId, session);
+    public synchronized void unregister(String userId, String clientId, WebSocketSession session) {
+        sockets.unregister(userId, clientId, session);
         if (sockets.has(userId)) {
-            return;                                        // already back on a newer socket
+            return;                                        // another client, or already back on a newer socket
         }
         try {
             subscriptions.removeMessageListener(this, channel(userId));

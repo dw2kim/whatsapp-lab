@@ -107,6 +107,7 @@ class ChatServerTest {
         TestClient alice = connect("t4-alice");
         long chatId = createChat(alice, "t4-bob");
         long messageId = send(alice, chatId, "see you at 8");
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
         assertThat(inboxRows("t4-bob")).isEqualTo(1);
 
         TestClient bob = connect("t4-bob");
@@ -124,6 +125,7 @@ class ChatServerTest {
         TestClient alice = connect("t5-alice");
         long chatId = createChat(alice, "t5-bob");
         long messageId = send(alice, chatId, "hi");
+        alice.expectNothing();                             // SUCCESS comes before the push: let that pass
 
         TestClient bob = connect("t5-bob");
         bob.next();                                        // chatUpdate
@@ -215,19 +217,21 @@ class ChatServerTest {
         assertThat(json.readTree(res.body()).get("status").asString()).isEqualTo("UP");
     }
 
-    TestClient connect(String userId) {
-        return new TestClient(http, port, userId, json);
+    /** Waits for "synced": the socket opens a moment before the server knows the client. */
+    TestClient connect(String userId) throws InterruptedException {
+        return new TestClient(http, port, userId, json).awaitSynced();
     }
 
     /** Alice's network dies right after the commit. She gets no SUCCESS, but bob is still told. */
     @Test
     void messageIsPushedAndCountedEvenIfTheSenderIsGone() throws Exception {
         long chatId = store.createChat("t8-alice", "x", List.of("t8-bob")).chatId();
-        TestClient bob = connect("t8-bob").awaitSynced();
+        TestClient bob = connect("t8-bob");
         bob.next();                                        // chatUpdate
         WebSocketSession alice = mock(WebSocketSession.class);
         when(alice.isOpen()).thenReturn(true);
-        when(alice.getAttributes()).thenReturn(new HashMap<>(Map.of(ChatSocketHandler.USER_ID, "t8-alice")));
+        when(alice.getAttributes()).thenReturn(new HashMap<>(Map.of(
+                ChatSocketHandler.USER_ID, "t8-alice", ChatSocketHandler.CLIENT_ID, "main")));
         handler.afterConnectionEstablished(alice);
         doThrow(new IOException("connection reset")).when(alice).sendMessage(any());
 
@@ -261,7 +265,7 @@ class ChatServerTest {
         TestClient bob = new TestClient(http, port, "t10-bob", json, 3).awaitSynced();
         bob.next();                                        // chatUpdate
         for (int i = 0; i < messages; i++) {
-            store.saveMessage("t10-alice", chatId, "x".repeat(5_000));
+            store.saveMessage("t10-alice", "main", chatId, "x".repeat(5_000));
         }
         Thread live = Thread.ofVirtual().start(() -> {
             while (!Thread.currentThread().isInterrupted()) {

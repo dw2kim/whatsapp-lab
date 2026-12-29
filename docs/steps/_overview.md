@@ -22,7 +22,8 @@ reach every recipient, even one who was offline when it was sent?
    every 10 s, close after 5 s of silence: every dead socket is found within 15 s.
 7. **[Dropped pushes](step-07-dropped-pushes.md).** Drop 20 % of Pub/Sub pushes on purpose. Put a
    sequence number in the ping and compare with polling: p95 to recover 9.6 s vs 28 s.
-8. **Several devices per user.** The phone acks, the inbox row is gone, the laptop never gets
-   the message. Move to one inbox per client (max 3), then check that both devices catch up.
+8. **[Several devices per user](step-08-several-devices.md).** The phone acks, the inbox row is
+   gone, the laptop gets 0 of 6000 messages. Move to one inbox per client (max 3): both devices,
+   and the sender's other ones, get all 6000.
 9. **Last seen.** Writing `last_seen` on every heartbeat is a flood of writes. Write only on
    disconnect, and compare writes per minute for the same 1,000 connected clients.

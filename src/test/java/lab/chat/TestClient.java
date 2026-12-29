@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -19,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * A tiny test client: one WebSocket, collects every JSON message the server sends. It answers
  * pings by itself, like a real client, until goSilent(). Pings and "synced" (step 7) are not
- * collected.
+ * collected, and neither is the echo of what this very client sent or created (step 8).
  */
 class TestClient implements WebSocket.Listener {
 
@@ -37,19 +40,21 @@ class TestClient implements WebSocket.Listener {
     private volatile int syncs;
     private final CountDownLatch synced = new CountDownLatch(1);
     private boolean syncing;
+    private final Set<String> mine = new HashSet<>();
     private Long base;                                     // "synced": I have everything up to here...
     private long live;                                     // ...plus this many live messages after it
 
-    TestClient(HttpClient http, int port, String userId, JsonMapper json) {
-        this(http, port, userId, json, 0);
+    /** client: "bob" (the client id is then "main") or "bob/phone". */
+    TestClient(HttpClient http, int port, String client, JsonMapper json) {
+        this(http, port, client, json, 0);
     }
 
     /** A slow client: it needs readMillis for every message. */
-    TestClient(HttpClient http, int port, String userId, JsonMapper json, long readMillis) {
+    TestClient(HttpClient http, int port, String client, JsonMapper json, long readMillis) {
         this.json = json;
         this.readMillis = readMillis;
         this.ws = http.newWebSocketBuilder()
-                .buildAsync(URI.create("ws://localhost:" + port + "/ws?userId=" + userId), this)
+                .buildAsync(URI.create("ws://localhost:" + port + "/ws?userId=" + client.replace("/", "&clientId=")), this)
                 .join();
     }
 
@@ -131,12 +136,31 @@ class TestClient implements WebSocket.Listener {
                             sync(webSocket);               // went backwards: the counter restarted
                         }
                     }
-                    received.add(text);
+                    if (!isOwnEcho(msg)) {
+                        received.add(text);
+                    }
                 }
             }
         }
         webSocket.request(1);
         return null;
+    }
+
+    /** Step 8: what we send comes back too, because our other devices need it. Drop it by id. */
+    private boolean isOwnEcho(JsonNode msg) {
+        return switch (msg.get("type").asString()) {
+            case "sendMessage", "createChat" -> {
+                for (String id : List.of("messageId", "chatId")) {
+                    if (msg.has(id)) {
+                        mine.add(id + msg.get(id).asLong());
+                    }
+                }
+                yield false;
+            }
+            case "newMessage" -> mine.remove("messageId" + msg.get("messageId").asLong());
+            case "chatUpdate" -> mine.remove("chatId" + msg.get("chatId").asLong());
+            default -> false;
+        };
     }
 
     private void ping(WebSocket webSocket, Long userSeq) {

@@ -77,10 +77,10 @@ class Heartbeats {
         long pingedAt = System.nanoTime();
         for (WebSocketSession session : lastHeard.keySet()) {
             // A thread each: writing to a dead socket can block, and must not delay the others.
-            // Only the user's newest socket gets the number: an older one gets no pushes, so it
+            // Only the client's newest socket gets the number: an older one gets no pushes, so it
             // would always look behind, and ack away messages that the new one still needs.
             String userId = userId(session);
-            Long userSeq = sockets.isCurrent(userId, session) ? seqs.get(userId) : null;
+            Long userSeq = sockets.isCurrent(userId, clientId(session), session) ? seqs.get(userId) : null;
             Thread.ofVirtual().start(() -> ping(session, userSeq));
         }
         timer.schedule(() -> closeSilentSince(pingedAt), pongWithin.toMillis(), TimeUnit.MILLISECONDS);
@@ -92,7 +92,7 @@ class Heartbeats {
         } catch (IOException | RuntimeException e) {
             // Do not wait for the pong: over its limit, the decorator silently drops every later
             // message, while a slow client may still look alive.
-            log.info("ping to {} failed, closing: {}", userId(session), e.toString());
+            log.info("ping to {}/{} failed, closing: {}", userId(session), clientId(session), e.toString());
             close(session);
         }
     }
@@ -100,7 +100,7 @@ class Heartbeats {
     private void closeSilentSince(long pingedAt) {
         lastHeard.forEach((session, heard) -> {
             if (heard - pingedAt < 0) {
-                log.info("{} sent no pong, closing", userId(session));
+                log.info("{}/{} sent no pong, closing", userId(session), clientId(session));
                 Thread.ofVirtual().start(() -> close(session));
             }
         });
@@ -116,6 +116,10 @@ class Heartbeats {
 
     private static String userId(WebSocketSession session) {
         return (String) session.getAttributes().get(ChatSocketHandler.USER_ID);
+    }
+
+    private static String clientId(WebSocketSession session) {
+        return (String) session.getAttributes().get(ChatSocketHandler.CLIENT_ID);
     }
 
     @PreDestroy

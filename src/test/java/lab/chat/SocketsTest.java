@@ -34,7 +34,8 @@ class SocketsTest {
     @BeforeEach
     void stuckNetwork() throws Exception {
         when(slow.isOpen()).thenReturn(true);
-        when(slow.getAttributes()).thenReturn(Map.of(ChatSocketHandler.USER_ID, "bob"));
+        when(slow.getAttributes()).thenReturn(Map.of(
+                ChatSocketHandler.USER_ID, "bob", ChatSocketHandler.CLIENT_ID, "phone"));
         doAnswer(call -> {
             writing.countDown();
             unblock.await();
@@ -49,7 +50,7 @@ class SocketsTest {
     @Test
     void slowClientIsDisconnectedSoItCanCatchUp() throws Exception {
         Sockets sockets = new Sockets();
-        sockets.register("bob", bobsSocket);
+        sockets.register("bob", "phone", bobsSocket);
         try {
             Thread.ofVirtual().start(() -> sockets.push("bob", "first"));
             assertThat(writing.await(5, TimeUnit.SECONDS)).as("first push is stuck").isTrue();

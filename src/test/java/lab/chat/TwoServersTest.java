@@ -126,8 +126,9 @@ class TwoServersTest {
         return server.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
     }
 
-    TestClient connect(int port, String userId) {
-        return new TestClient(http, port, userId, new JsonMapper());
+    /** Waits for "synced": the socket opens a moment before the server knows the client. */
+    TestClient connect(int port, String userId) throws InterruptedException {
+        return new TestClient(http, port, userId, new JsonMapper()).awaitSynced();
     }
 
     long createChat(TestClient creator, String other) throws InterruptedException {

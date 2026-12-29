@@ -8,8 +8,8 @@ The nouns of the system, and the fields that matter for the hard parts.
 | Chat | `id`, `name`, `created_at` | 2 to 100 participants. 1:1 is a chat of 2. |
 | ChatParticipant | `chat_id`, `user_id` | Who is in a chat. Must answer both "who is in chat X?" and "which chats is user Y in?". |
 | Message | `id`, `chat_id`, `sender_id`, `body`, `created_at` | `created_at` is stamped by the server; it is the display order. |
-| InboxEntry | `user_id`, `message_id`, `created_at` | "This message is not yet delivered to this user." Deleted when the client acks. Added in step 4. |
-| Client | `id`, `user_id` | One device of a user (phone, laptop). Max 3 per user. Added in step 8; the inbox then becomes per client. |
+| InboxEntry | `user_id`, `client_id`, `message_id`, `created_at` | "This message is not yet delivered to this client." Deleted when that client acks. Added in step 4 per user, per client from step 8. |
+| Client | `user_id`, `client_id` | One device of a user (phone, laptop). Max 3 per user. Added in step 8. |
 
 Delivery words (use these everywhere):
 
@@ -74,3 +74,16 @@ create unique index on message (chat_id, seq);
 ```
 
 The app uses one of the two, set by `DELIVERY` (`inbox` by default).
+
+Step 8 (`V3__clients.sql`) makes the inbox per client:
+
+```sql
+create table client (
+  user_id     text not null,
+  client_id   text not null,                 -- "phone", "laptop"
+  created_at  timestamptz not null default now(),
+  primary key (user_id, client_id)
+);
+alter table inbox_entry add column client_id text not null default '';   -- '' = no client yet
+-- primary key is now (user_id, client_id, message_id)
+```

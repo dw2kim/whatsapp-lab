@@ -19,7 +19,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The chat server (docs/design/04-high-level-design.md sections 1-2): one WebSocket per user,
+ * The chat server (docs/design/04-high-level-design.md sections 1-2): one WebSocket per client (device),
  * JSON commands in, JSON replies and pushes out.
  */
 @Component
@@ -28,6 +28,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(ChatSocketHandler.class);
 
     static final String USER_ID = "userId";
+    static final String CLIENT_ID = "clientId";
     private static final String OUT = "out";
 
     private final ChatStore store;
@@ -54,10 +55,20 @@ class ChatSocketHandler extends TextWebSocketHandler {
         var out = new ConcurrentWebSocketSessionDecorator(session, 5_000, 64 * 1024);
         session.getAttributes().put(OUT, out);
         String userId = userId(session);
-        // Register first (with ROUTE=pubsub: subscribe to the user's channel). A message stored
+        String clientId = clientId(session);
+        if (store.delivery() == Delivery.INBOX) {
+            try {
+                store.addClient(userId, clientId);
+            } catch (ChatStore.Failure f) {
+                log.info("{}/{} refused: {}", userId, clientId, f.getMessage());
+                session.close(CloseStatus.POLICY_VIOLATION.withReason(f.getMessage()));
+                return;
+            }
+        }
+        // Register before reading the inbox (with ROUTE=pubsub: subscribe to the user's channel). A message stored
         // while we read the inbox below is then pushed live instead of waiting for the next
         // reconnect. It may come twice; clients drop duplicates by message id.
-        router.register(userId, out);
+        router.register(userId, clientId, out);
 
         // Every chat the user is in, so a user who was offline when it was created learns
         // about it (and, with DELIVERY=cursor, knows which chats to sync).
@@ -68,7 +79,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         // Only now: the server reads nothing from this client, no pong either, until this method
         // returns. Started earlier, a slow client with a big inbox is closed on every reconnect.
         heartbeats.opened(out);
-        log.info("{} connected (online: {}, pushed from inbox: {})", userId, sockets.online(), waiting);
+        log.info("{}/{} connected (online: {}, pushed from inbox: {})", userId, clientId, sockets.online(), waiting);
     }
 
     /** Everything the client has not acked, then "synced". On connect, and when it asks (step 7). */
@@ -77,7 +88,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         // The number first, the inbox second. The other way round, a message stored in between
         // would be counted in the number but missing from the inbox: missed for good.
         Long userSeq = userSeqs.current(List.of(userId)).get(userId);
-        List<ChatStore.StoredMessage> waiting = store.inbox(userId);
+        List<ChatStore.StoredMessage> waiting = store.inbox(userId, clientId(session));
         for (ChatStore.StoredMessage m : waiting) {
             waitForEmptyBuffer(out(session));
             reply(session, new Protocol.NewMessage(m));
@@ -100,12 +111,15 @@ class ChatSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
         heartbeats.closed(out(session));
-        router.unregister(userId, out(session));
-        log.info("{} disconnected (online: {})", userId, sockets.online());
+        router.unregister(userId, clientId(session), out(session));
+        log.info("{}/{} disconnected (online: {})", userId, clientId(session), sockets.online());
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) throws IOException {
+        if (!session.isOpen()) {
+            return;                                        // we closed it (a 4th client); this was already on its way
+        }
         heartbeats.heardFrom(out(session));
         Protocol.Command cmd;
         try {
@@ -120,6 +134,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
             case "sendMessage" -> sendMessage(session, cmd);
             case "ack" -> ack(session, cmd);
             case "sync" -> sync(session, cmd);
+            case "removeClient" -> removeClient(session, cmd);
             case "pong" -> { }                             // heardFrom above is all it takes
             default -> session.close(CloseStatus.BAD_DATA.withReason("unknown command: " + type));
         }
@@ -136,13 +151,11 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
         reply(session, new Protocol.ChatCreated(chat.chatId()));
 
-        // Best effort: tell the others who are online now. Offline users learn about the chat
-        // on connect from step 4 on.
+        // Best effort: tell everyone who is online now, the creator's other devices too. Offline
+        // users learn about the chat on connect from step 4 on.
         String update = json.writeValueAsString(new Protocol.ChatUpdate(chat));
         for (String user : chat.participants()) {
-            if (!user.equals(userId)) {
-                router.push(user, update);
-            }
+            router.push(user, update);
         }
     }
 
@@ -150,7 +163,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         String userId = userId(session);
         ChatStore.StoredMessage m;
         try {
-            m = store.saveMessage(userId, cmd.chatId(), cmd.body());   // committed here
+            m = store.saveMessage(userId, clientId(session), cmd.chatId(), cmd.body());   // committed here
         } catch (ChatStore.Failure f) {
             reply(session, new Protocol.Failed("sendMessage", f.getMessage()));
             return;
@@ -166,13 +179,16 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private void countAndPush(ChatStore.StoredMessage m) {
         // Push to whoever is online right now. Best effort in every mode: with inbox or cursor
         // the message is also remembered, so a failed push is caught up on reconnect.
-        List<String> recipients = m.participants().stream().filter(user -> !user.equals(m.senderId())).toList();
-        Map<String, Long> seqs = userSeqs.next(recipients);
+        // Also to the sender: their other devices must show it (step 8). The device that sent it gets
+        // it too, and drops it by message id, like any duplicate.
+        Map<String, Long> seqs = userSeqs.next(m.participants());
         List<String> pushed = new ArrayList<>();
         List<String> notOnline = new ArrayList<>();
-        for (String user : recipients) {
-            String push = json.writeValueAsString(new Protocol.NewMessage(m, seqs.get(user)));
-            (router.push(user, push) ? pushed : notOnline).add(user);
+        for (String user : m.participants()) {
+            boolean ok = router.push(user, json.writeValueAsString(new Protocol.NewMessage(m, seqs.get(user))));
+            if (!user.equals(m.senderId())) {
+                (ok ? pushed : notOnline).add(user);
+            }
         }
         log.info("message {} from {}: pushed to {}, not online {}", m.messageId(), m.senderId(), pushed, notOnline);
     }
@@ -180,8 +196,20 @@ class ChatSocketHandler extends TextWebSocketHandler {
     /** Option A: the client has the message; its inbox row can go. Ignored in other modes. */
     private void ack(WebSocketSession session, Protocol.Command cmd) {
         if (store.delivery() == Delivery.INBOX && cmd.messageId() != null) {
-            store.ack(userId(session), cmd.messageId());
+            store.ack(userId(session), clientId(session), cmd.messageId());
         }
+    }
+
+    /** Step 8: "I lost my phone". Then pushes the inbox: the phone's waiting messages are in it now. */
+    private void removeClient(WebSocketSession session, Protocol.Command cmd) throws IOException {
+        try {
+            store.removeClient(userId(session), cmd.clientId(), clientId(session));
+        } catch (ChatStore.Failure f) {
+            reply(session, new Protocol.Failed("removeClient", f.getMessage()));
+            return;
+        }
+        reply(session, new Protocol.ClientRemoved());
+        syncInbox(session);
     }
 
     /**
@@ -212,13 +240,13 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private void syncInbox(WebSocketSession session) throws IOException {
         String userId = userId(session);
         WebSocketSession out = out(session);
-        if (!sockets.isCurrent(userId, out)) {
+        if (!sockets.isCurrent(userId, clientId(session), out)) {
             return;                                        // an old socket; see Heartbeats.pingAll
         }
         // As on connect: no pong is read until the inbox is pushed, so stop waiting for one.
         heartbeats.closed(out);
         try {
-            log.info("{} is behind and asked for its inbox: {} pushed", userId, pushInbox(session));
+            log.info("{}/{} asked for its inbox: {} pushed", userId, clientId(session), pushInbox(session));
         } finally {
             heartbeats.opened(out);
         }
@@ -230,6 +258,10 @@ class ChatSocketHandler extends TextWebSocketHandler {
 
     private static String userId(WebSocketSession session) {
         return (String) session.getAttributes().get(USER_ID);
+    }
+
+    private static String clientId(WebSocketSession session) {
+        return (String) session.getAttributes().get(CLIENT_ID);
     }
 
     private static ConcurrentWebSocketSessionDecorator out(WebSocketSession session) {

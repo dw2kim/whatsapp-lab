@@ -16,7 +16,7 @@ final class Protocol {
 
     /** Client -> server. One shape for all commands; each type uses some of the fields. */
     record Command(String type, List<String> participants, String name, Long chatId, String body,
-            Long messageId, Long afterSeq) {
+            Long messageId, Long afterSeq, String clientId) {
     }
 
     // Server -> client: replies.
@@ -30,6 +30,12 @@ final class Protocol {
     record MessageStored(String type, String status, long messageId) {
         MessageStored(long messageId) {
             this("sendMessage", "SUCCESS", messageId);
+        }
+    }
+
+    record ClientRemoved(String type, String status) {
+        ClientRemoved() {
+            this("removeClient", "SUCCESS");
         }
     }
 

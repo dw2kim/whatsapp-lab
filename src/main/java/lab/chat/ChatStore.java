@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ChatStore {
 
     static final int MAX_PARTICIPANTS = 100;
+    static final int MAX_CLIENTS = 3;
 
     /** A rule was broken; the reason goes back to the client as FAILURE. */
     static class Failure extends RuntimeException {
@@ -78,12 +79,12 @@ public class ChatStore {
      * All in one transaction: SUCCESS goes out only after this commits.
      * <ul>
      * <li>naive: the message row only. Nobody remembers who still needs it (step 3).
-     * <li>inbox: plus one inbox_entry per recipient (1 + N rows).
+     * <li>inbox: plus one inbox_entry per client of every participant, except the one that sends it.
      * <li>cursor: plus the chat's counter + 1, stored as the message's seq (1 update + 1 row).
      * </ul>
      */
     @Transactional
-    public StoredMessage saveMessage(String senderId, Long chatId, String body) {
+    public StoredMessage saveMessage(String senderId, String senderClientId, Long chatId, String body) {
         if (chatId == null) {
             throw new Failure("chatId missing");
         }
@@ -109,27 +110,98 @@ public class ChatStore {
 
         if (delivery == Delivery.INBOX) {
             db.sql("""
-                    insert into inbox_entry (user_id, message_id)
-                    select user_id, ? from chat_participant where chat_id = ? and user_id <> ?""")
-                    .params(m.messageId(), chatId, senderId)
+                    insert into inbox_entry (user_id, client_id, message_id)
+                    select p.user_id, coalesce(c.client_id, ''), ?
+                    from chat_participant p left join client c on c.user_id = p.user_id
+                    where p.chat_id = ? and (p.user_id <> ? or c.client_id <> ?)""")
+                    .params(m.messageId(), chatId, senderId, senderClientId)
                     .update();
         }
         return m;
     }
 
-    /** Option A: the client has it, so forget the inbox row. Acking twice is harmless. */
-    public void ack(String userId, long messageId) {
-        db.sql("delete from inbox_entry where user_id = ? and message_id = ?")
-                .params(userId, messageId)
+    /**
+     * Step 8: remembers this client, so that messages wait for it when it is offline. At most 3 per
+     * user. Call before reading its inbox.
+     */
+    @Transactional
+    public void addClient(String userId, String clientId) {
+        if (clients(userId).contains(clientId)) {
+            return;                                        // the usual case: a reconnect
+        }
+        // Two new clients of one user at the same moment: one waits here until the other commits.
+        lockClients(userId);
+        List<String> clients = clients(userId);
+        if (clients.size() >= MAX_CLIENTS && !clients.contains(clientId)) {
+            throw new Failure("too many clients, remove one first");   // a close reason: max 123 bytes
+        }
+        db.sql("insert into client (user_id, client_id) values (?, ?) on conflict do nothing")
+                .params(userId, clientId)
                 .update();
     }
 
-    /** Option A, on connect: everything still waiting for this user, oldest first. */
-    public List<StoredMessage> inbox(String userId) {
+    /**
+     * Step 8: forgets a client (a lost phone), so that nothing is stored for it any more. What it
+     * never got goes to the client that removes it: maybe no other client had it.
+     */
+    @Transactional
+    public void removeClient(String userId, String clientId, String removedBy) {
+        if (removedBy.equals(clientId)) {
+            throw new Failure("cannot remove the client you are using");
+        }
+        lockClients(userId);                               // two clients may remove each other
+        if (!clients(userId).contains(removedBy)) {
+            throw new Failure("this client was removed");  // its inbox is gone, it cannot take over another
+        }
+        int removed = db.sql("delete from client where user_id = ? and client_id = ?")
+                .params(userId, clientId)
+                .update();
+        if (removed == 0) {
+            throw new Failure("client not found");
+        }
+        db.sql("""
+                insert into inbox_entry (user_id, client_id, message_id)
+                select user_id, ?, message_id from inbox_entry where user_id = ? and client_id = ?
+                on conflict do nothing""")
+                .params(removedBy, userId, clientId)
+                .update();
+        db.sql("delete from inbox_entry where user_id = ? and client_id = ?")
+                .params(userId, clientId)
+                .update();
+    }
+
+    /** Until commit, nobody else adds or removes clients of this user. */
+    private void lockClients(String userId) {
+        db.sql("select 1 from pg_advisory_xact_lock(hashtext(?))").param(userId).query().singleValue();
+    }
+
+    private List<String> clients(String userId) {
+        return db.sql("select client_id from client where user_id = ? order by client_id")
+                .param(userId)
+                .query(String.class)
+                .list();
+    }
+
+    /** Option A: this client has it, so forget its inbox row. Acking twice is harmless. */
+    public void ack(String userId, String clientId, long messageId) {
+        db.sql("delete from inbox_entry where user_id = ? and client_id = ? and message_id = ?")
+                .params(userId, clientId, messageId)
+                .update();
+    }
+
+    /**
+     * Option A, on connect: everything still waiting for this client, oldest first. It first takes
+     * over what was stored before the user had any client.
+     */
+    @Transactional
+    public List<StoredMessage> inbox(String userId, String clientId) {
+        db.sql("update inbox_entry set client_id = ? where user_id = ? and client_id = ''")
+                .params(clientId, userId)
+                .update();
         return db.sql("""
                 select m.* from inbox_entry i join message m on m.id = i.message_id
-                where i.user_id = ? order by m.created_at, m.id""")
-                .param(userId)
+                where i.user_id = ? and i.client_id = ? order by m.created_at, m.id""")
+                .params(userId, clientId)
                 .query(ChatStore::message)
                 .list();
     }

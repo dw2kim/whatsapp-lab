@@ -93,7 +93,7 @@ class HeartbeatsTest {
         long chatId = store.createChat("h4-alice", "x", List.of("h4-bob")).chatId();
         String body = "x".repeat(5_000);
         for (int i = 0; i < messages; i++) {
-            store.saveMessage("h4-alice", chatId, body);
+            store.saveMessage("h4-alice", "main", chatId, body);
         }
 
         TestClient bob = new TestClient(http, port, "h4-bob", json, 3);   // 3 ms each: 6 s in all
@@ -113,7 +113,7 @@ class HeartbeatsTest {
         TestClient bob = new TestClient(http, port, "h6-bob", json, 3).awaitSynced();
         bob.next();                                        // chatUpdate
         for (int i = 0; i < messages; i++) {
-            store.saveMessage("h6-alice", chatId, "x".repeat(5_000));
+            store.saveMessage("h6-alice", "main", chatId, "x".repeat(5_000));
         }
         bob.send("{\"type\":\"sync\"}");
         for (int i = 0; i < messages; i++) {
@@ -138,7 +138,7 @@ class HeartbeatsTest {
         alice.next();                                      // chatUpdate
 
         redis.delete("seq:h7-bob");
-        long missed = store.saveMessage("h7-alice", chatId, "not counted, not pushed").messageId();
+        long missed = store.saveMessage("h7-alice", "main", chatId, "not counted, not pushed").messageId();
         for (int i = 0; i < 2; i++) {
             alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
         }
@@ -156,14 +156,14 @@ class HeartbeatsTest {
         WebSocketSession live = mock(WebSocketSession.class);
         when(live.isOpen()).thenReturn(true);
         WebSocketSession dead = mock(WebSocketSession.class);   // isOpen() is false
-        router.register("h5-erin", live);
+        router.register("h5-erin", "main", live);
         try {
-            router.register("h5-erin", dead);
+            router.register("h5-erin", "main", dead);
             router.push("h5-erin", "hi");
             verify(live, timeout(5_000)).sendMessage(any());
         } finally {
-            router.unregister("h5-erin", dead);
-            router.unregister("h5-erin", live);
+            router.unregister("h5-erin", "main", dead);
+            router.unregister("h5-erin", "main", live);
         }
     }
 
