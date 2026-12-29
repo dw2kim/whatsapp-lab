@@ -271,11 +271,22 @@ the time.
   between and get an old time.
 - The cheap way moves the writes to one bad moment: a restart disconnects everybody on that server, and
   every one of them is a write.
+- That restart wrote nothing at first (found in review). Spring closes the database pool before the
+  sockets, so every write came too late. Now `LastSeen.stop()` writes for everyone who is connected,
+  just before the pool closes.
+- A subscription got a second meaning, so it has to be right. In step 5 a missing one only made
+  messages late, and one too many did nothing. Now they say "offline" and "online". If Redis is down
+  when bob comes or goes, `PubSubRouter.repair()` tries again every 10 s until it matches who is here.
 
 ## In a real product
 
 - **Crashes.** A server that dies writes nothing, as in Part B. The source's answer: also write when a
   connection opens. That is 2 writes per connection instead of 1, still nothing next to one per ping.
+- **Postgres hangs while many users leave.** Each disconnect waits for its write, and holds a server
+  thread. We paused Postgres and dropped 400 users at once: a healthy user was closed with
+  `4500 no pong` after 9 s, because no thread was free to read their pong. They reconnect and no message
+  is lost. The fix: do the write, and the `unregister` after it, in a virtual thread, in that order. Not
+  built: the order is easier to see without it.
 - **Privacy.** Here anybody may ask about anybody. A real product answers only people who share a chat
   with bob, and lets him turn it off.
 - **A server that vanishes** (power cut, no goodbye to Redis) stays subscribed until Redis notices that

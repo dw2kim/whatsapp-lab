@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PreDestroy;
+
 /**
  * Step 9: "last seen today at 9:41" (docs/design/05-deep-dives.md section 7). While a user is
  * connected we need no time at all: the open connection says ONLINE. So the time is written once, when
@@ -22,11 +24,14 @@ class LastSeen {
 
     private final JdbcClient db;
     private final Router router;
+    private final Sockets sockets;
     private final WriteOn writeOn;
+    private volatile boolean stopped;
 
-    LastSeen(JdbcClient db, Router router, @Value("${lab.last-seen}") String writeOn) {
+    LastSeen(JdbcClient db, Router router, Sockets sockets, @Value("${lab.last-seen}") String writeOn) {
         this.db = db;
         this.router = router;
+        this.sockets = sockets;
         this.writeOn = WriteOn.valueOf(writeOn.trim().toUpperCase());
     }
 
@@ -38,9 +43,27 @@ class LastSeen {
     }
 
     void disconnected(String userId) {
-        if (writeOn == WriteOn.DISCONNECT) {
+        if (writeOn == WriteOn.DISCONNECT && !stopped) {
             tryToWrite(userId);
         }
+    }
+
+    /**
+     * Ctrl+C or a deploy. The sockets are closed after the database pool, too late for disconnected().
+     * So write for everyone now: Spring stops us before the pool, because we use it.
+     */
+    @PreDestroy
+    void stop() {
+        if (writeOn == WriteOn.DISCONNECT) {
+            try {
+                for (String userId : sockets.users()) {
+                    write(userId, OffsetDateTime.now());
+                }
+            } catch (RuntimeException e) {                 // no database: do not wait for it once per user
+                log.warn("stopping, last seen not written for everyone: {}", e.toString());
+            }
+        }
+        stopped = true;
     }
 
     /** "ONLINE", or the last time they were, or null: never. */

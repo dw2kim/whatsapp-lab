@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -26,8 +27,13 @@ class TwoServersTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
+    /** On a fixed port: a random one changes when a test stops and starts Redis. */
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7").withExposedPorts(6379);
+
+    static {
+        REDIS.setPortBindings(List.of(TestSocketUtils.findAvailableTcpPort() + ":6379"));
+    }
 
     final HttpClient http = HttpClient.newHttpClient();
     final List<ConfigurableApplicationContext> servers = new ArrayList<>();
@@ -82,6 +88,47 @@ class TwoServersTest {
         assertThat(LastSeenTest.ask(alice, "s-bob")).as("a time").isNotNull();
     }
 
+    /** Ctrl+C or a deploy, not a crash: the server still has the time to write. */
+    @Test
+    void stoppingAServerWritesTheTimeOfItsUsers() throws Exception {
+        TestClient alice = connect(startServer("pubsub"), "d-alice");
+        connect(startServer("pubsub"), "d-bob");
+        assertThat(LastSeenTest.ask(alice, "d-bob")).isEqualTo("ONLINE");
+        servers.getLast().close();
+        LastSeenTest.awaitOffline(alice, "d-bob");
+        assertThat(LastSeenTest.ask(alice, "d-bob")).as("a time").isNotNull();
+    }
+
+    /** Bob leaves and carol connects while Redis is down, so Redis hears of neither. */
+    @Test
+    void afterARedisRestartOnlineIsRightAgain() throws Exception {
+        TestClient alice = connect(startServer("pubsub"), "q-alice");
+        int b = startServer("pubsub");
+        TestClient bob = connect(b, "q-bob");
+        assertThat(LastSeenTest.ask(alice, "q-bob")).isEqualTo("ONLINE");
+
+        TestClient carol;
+        REDIS.getDockerClient().stopContainerCmd(REDIS.getContainerId()).withTimeout(1).exec();
+        try {
+            bob.close();
+            LastSeen onB = servers.getLast().getBean(LastSeen.class);
+            ChatServerTest.await(() -> onB.stored("q-bob") != null);
+            carol = connect(b, "q-carol");
+        } finally {
+            REDIS.getDockerClient().startContainerCmd(REDIS.getContainerId()).exec();
+        }
+
+        for (int i = 0; i < 100 && !"ONLINE".equals(LastSeenTest.ask(alice, "q-carol")); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(LastSeenTest.ask(alice, "q-carol")).as("carol is here").isEqualTo("ONLINE");
+        LastSeenTest.awaitOffline(alice, "q-bob");
+        assertThat(LastSeenTest.ask(alice, "q-bob")).as("a time").isNotNull();
+
+        createChat(alice, "q-carol");
+        assertThat(carol.next().get("type").asString()).as("pushes work again too").isEqualTo("chatUpdate");
+    }
+
     /** Bob's phone reconnects before the server notices the old socket is gone. */
     @Test
     void closingTheOldSocketKeepsTheNewOneSubscribed() throws Exception {
@@ -129,6 +176,7 @@ class TwoServersTest {
         ConfigurableApplicationContext server = new SpringApplicationBuilder(LabApplication.class).run(
                 "--server.port=0",
                 "--lab.route=" + route,
+                "--lab.pubsub.repair-every=1s",
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(),

@@ -1,8 +1,14 @@
 package lab.chat;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,8 +51,13 @@ class PubSubRouter implements Router, MessageListener {
     private final double drop;
     private final RedisMessageListenerContainer subscriptions = new RedisMessageListenerContainer();
 
+    /** Step 9: users whose subscribe or unsubscribe failed. Empty as long as Redis answers. */
+    private final Set<String> toRepair = new HashSet<>();
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+
     PubSubRouter(Sockets sockets, StringRedisTemplate redis, RedisConnectionFactory connections,
-            @Value("${lab.pubsub.drop}") double drop) {
+            @Value("${lab.pubsub.drop}") double drop,
+            @Value("${lab.pubsub.repair-every}") Duration repairEvery) {
         this.sockets = sockets;
         this.drop = drop;
         this.redis = redis;
@@ -61,6 +72,7 @@ class PubSubRouter implements Router, MessageListener {
         // otherwise the first users to connect at the same moment race to open it.
         subscriptions.addMessageListener(this, new ChannelTopic("keep-open"));
         subscriptions.start();
+        timer.scheduleWithFixedDelay(this::repair, repairEvery.toMillis(), repairEvery.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** synchronized: a closing old socket must not unsubscribe the new one's channel. */
@@ -75,7 +87,8 @@ class PubSubRouter implements Router, MessageListener {
             // stored after that read is published to a channel we already listen to.
             subscriptions.addMessageListener(this, channel(userId));
         } catch (RuntimeException e) {
-            log.warn("subscribe for {} failed, no live pushes until they reconnect: {}", userId, e.toString());
+            log.warn("subscribe for {} failed, no live pushes until it is repaired: {}", userId, e.toString());
+            toRepair.add(userId);
         }
     }
 
@@ -89,6 +102,28 @@ class PubSubRouter implements Router, MessageListener {
             subscriptions.removeMessageListener(this, channel(userId));
         } catch (RuntimeException e) {
             log.warn("unsubscribe for {} failed: {}", userId, e.toString());
+            toRepair.add(userId);
+        }
+    }
+
+    /**
+     * Step 9: Redis was down when a user came or left. Now the subscription means "online", so it must
+     * become right again. Looks at who is here now, not at what failed: they may have come back.
+     */
+    private synchronized void repair() {
+        for (String userId : List.copyOf(toRepair)) {
+            try {
+                subscriptions.addMessageListener(this, channel(userId));
+                if (!sockets.has(userId)) {
+                    // Only after subscribing again: Spring forgot the channel when the unsubscribe
+                    // failed, and for a channel it does not know it sends nothing to Redis.
+                    subscriptions.removeMessageListener(this, channel(userId));
+                }
+                toRepair.remove(userId);
+                log.info("subscription of {} repaired", userId);
+            } catch (RuntimeException e) {
+                return;                                    // Redis is still down; next time
+            }
         }
     }
 
@@ -118,7 +153,7 @@ class PubSubRouter implements Router, MessageListener {
             return servers != null && servers > 0;
         } catch (RuntimeException e) {
             log.warn("cannot ask if {} is online: {}", userId, e.toString());
-            return false;                                  // then they see the last time, which is true too
+            return false;                                  // then they see the last time we know, or null
         }
     }
 
@@ -140,6 +175,7 @@ class PubSubRouter implements Router, MessageListener {
 
     @PreDestroy
     void stop() throws Exception {
+        timer.shutdownNow();
         subscriptions.destroy();
     }
 }

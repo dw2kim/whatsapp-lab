@@ -37,8 +37,11 @@ reads the time second. So whoever is not online any more has their time in the t
 ## Consequences
 
 - Easier: the client shows one answer and waits for nothing.
-- Harder: a restart is a burst, one write per connected user.
+- Harder: a restart is a burst, one write per connected user, and it must happen before the database pool
+  closes (`LastSeen.stop()`).
 - If Redis does not answer, bob on another server looks offline, and alice sees his last time.
+- A subscribe or unsubscribe that failed is now a wrong answer, so it is tried again every 10 s
+  (`PubSubRouter.repair()`). After Redis is back, answers can be wrong until the next try.
 - With several Redis nodes we would use sharded Pub/Sub and ask the node that owns the channel, or go
   back to the source's two answers.
 - After a crash the time is old until bob connects and leaves again. Also writing on connect would fix
