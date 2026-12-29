@@ -16,4 +16,7 @@ interface Router {
 
     /** To every client of the user, on any server. Best effort. Returns false if, as far as we can tell, nobody got it. */
     boolean push(String userId, String json);
+
+    /** Step 9: does any client of the user have a connection, on any server, as far as we can tell? */
+    boolean isOnline(String userId);
 }

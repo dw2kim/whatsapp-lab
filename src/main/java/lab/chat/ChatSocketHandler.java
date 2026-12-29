@@ -36,15 +36,17 @@ class ChatSocketHandler extends TextWebSocketHandler {
     private final Router router;
     private final Heartbeats heartbeats;
     private final UserSeqs userSeqs;
+    private final LastSeen lastSeen;
     private final JsonMapper json;
 
     ChatSocketHandler(ChatStore store, Sockets sockets, Router router, Heartbeats heartbeats,
-            UserSeqs userSeqs, JsonMapper json) {
+            UserSeqs userSeqs, LastSeen lastSeen, JsonMapper json) {
         this.store = store;
         this.sockets = sockets;
         this.router = router;
         this.heartbeats = heartbeats;
         this.userSeqs = userSeqs;
+        this.lastSeen = lastSeen;
         this.json = json;
     }
 
@@ -111,6 +113,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         String userId = userId(session);
         heartbeats.closed(out(session));
+        lastSeen.disconnected(userId);                     // before unregister, see LastSeen.of
         router.unregister(userId, clientId(session), out(session));
         log.info("{}/{} disconnected (online: {})", userId, clientId(session), sockets.online());
     }
@@ -121,6 +124,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
             return;                                        // we closed it (a 4th client); this was already on its way
         }
         heartbeats.heardFrom(out(session));
+        lastSeen.heardFrom(userId(session));
         Protocol.Command cmd;
         try {
             cmd = json.readValue(text.getPayload(), Protocol.Command.class);
@@ -135,6 +139,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
             case "ack" -> ack(session, cmd);
             case "sync" -> sync(session, cmd);
             case "removeClient" -> removeClient(session, cmd);
+            case "getLastSeen" -> getLastSeen(session, cmd);
             case "pong" -> { }                             // heardFrom above is all it takes
             default -> session.close(CloseStatus.BAD_DATA.withReason("unknown command: " + type));
         }
@@ -210,6 +215,16 @@ class ChatSocketHandler extends TextWebSocketHandler {
         }
         reply(session, new Protocol.ClientRemoved());
         syncInbox(session);
+    }
+
+    /** Step 9: "is bob there, and if not, since when?" */
+    private void getLastSeen(WebSocketSession session, Protocol.Command cmd) throws IOException {
+        String target = cmd.targetUserId();
+        if (target == null || target.isBlank()) {
+            reply(session, new Protocol.Failed("getLastSeen", "targetUserId missing"));
+            return;
+        }
+        reply(session, new Protocol.LastSeenIs(target, lastSeen.of(target)));
     }
 
     /**

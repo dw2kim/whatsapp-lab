@@ -10,6 +10,7 @@ The nouns of the system, and the fields that matter for the hard parts.
 | Message | `id`, `chat_id`, `sender_id`, `body`, `created_at` | `created_at` is stamped by the server; it is the display order. |
 | InboxEntry | `user_id`, `client_id`, `message_id`, `created_at` | "This message is not yet delivered to this client." Deleted when that client acks. Added in step 4 per user, per client from step 8. |
 | Client | `user_id`, `client_id` | One device of a user (phone, laptop). Max 3 per user. Added in step 8. |
+| LastSeen | `user_id`, `last_seen` | When the user's last connection closed. One row per user. Not read while they are online. Added in step 9. |
 
 Delivery words (use these everywhere):
 
@@ -86,4 +87,13 @@ create table client (
 );
 alter table inbox_entry add column client_id text not null default '';   -- '' = no client yet
 -- primary key is now (user_id, client_id, message_id)
+```
+
+Step 9 (`V4__last_seen.sql`):
+
+```sql
+create table last_seen (
+  user_id    text primary key,
+  last_seen  timestamptz not null
+);
 ```

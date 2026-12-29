@@ -71,6 +71,17 @@ class TwoServersTest {
         bob.expectNothing();                               // once, not once per server
     }
 
+    /** Step 9: alice's server does not hold bob's socket, but Redis knows that some server does. */
+    @Test
+    void lastSeenKnowsUsersOnTheOtherServer() throws Exception {
+        TestClient alice = connect(startServer("pubsub"), "s-alice");
+        TestClient bob = connect(startServer("pubsub"), "s-bob");
+        assertThat(LastSeenTest.ask(alice, "s-bob")).isEqualTo("ONLINE");
+        bob.close();
+        LastSeenTest.awaitOffline(alice, "s-bob");
+        assertThat(LastSeenTest.ask(alice, "s-bob")).as("a time").isNotNull();
+    }
+
     /** Bob's phone reconnects before the server notices the old socket is gone. */
     @Test
     void closingTheOldSocketKeepsTheNewOneSubscribed() throws Exception {

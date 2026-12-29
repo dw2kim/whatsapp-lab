@@ -1,6 +1,7 @@
 package lab.chat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.slf4j.Logger;
@@ -12,6 +13,7 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Component;
@@ -33,6 +35,10 @@ class PubSubRouter implements Router, MessageListener {
 
     private static final Logger log = LoggerFactory.getLogger(PubSubRouter.class);
     private static final String PREFIX = "user:";
+
+    /** How many servers subscribe to this channel? PUBSUB NUMSUB answers [channel, number]. */
+    private static final RedisScript<Long> SUBSCRIBERS =
+            RedisScript.of("return redis.call('PUBSUB', 'NUMSUB', ARGV[1])[2]", Long.class);
 
     private final Sockets sockets;
     private final StringRedisTemplate redis;
@@ -95,6 +101,24 @@ class PubSubRouter implements Router, MessageListener {
         } catch (RuntimeException e) {
             log.warn("publish for {} failed: {}", userId, e.toString());
             return false;
+        }
+    }
+
+    /**
+     * A server subscribes to user:bob as long as it holds a socket of bob's. So Redis knows already who
+     * is online: nobody has to store it, or ask the other servers.
+     */
+    @Override
+    public boolean isOnline(String userId) {
+        if (sockets.has(userId)) {
+            return true;
+        }
+        try {
+            Long servers = redis.execute(SUBSCRIBERS, List.of(), PREFIX + userId);
+            return servers != null && servers > 0;
+        } catch (RuntimeException e) {
+            log.warn("cannot ask if {} is online: {}", userId, e.toString());
+            return false;                                  // then they see the last time, which is true too
         }
     }
 

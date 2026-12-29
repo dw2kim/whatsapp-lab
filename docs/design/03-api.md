@@ -27,6 +27,7 @@ back from the client: that ack is what tells the server "delivered", not just "p
 | `sync` (option B) | `{"chatId": 7, "afterSeq": 3}` | `newMessage` for each message with `seq` > 3, in order | FR3 (step 4) |
 | `pong` | `{}` | nothing | answers `ping` (step 6) |
 | `removeClient` | `{"clientId": "phone"}` | `{"status": "SUCCESS"}`, then the inbox as for `sync`; or `FAILURE` | a lost device (step 8, option A) |
+| `getLastSeen` | `{"targetUserId": "bob"}` | `{"status": "SUCCESS", "targetUserId": "bob", "lastSeen": "ONLINE"}`, or a time, or `null` (never seen) | last seen (step 9) |
 
 `SUCCESS` means **stored** (see `02-core-entities.md`), not "everyone has it".
 
@@ -73,7 +74,7 @@ from the inbox); clients drop duplicates by message id.
 | 6 | Add `ping` / `pong` | Find dead connections in seconds |
 | 7 | `ping` and `newMessage` carry `userSeq`; `synced`; `sync` for option A | Find messages pub/sub dropped |
 | 8 | `GET /ws?userId=alice&clientId=phone` | One user, several devices |
-| 9 | Add `getLastSeen` / `lastSeen` | Last seen |
+| 9 | Add `getLastSeen` | Last seen |
 
 Not built (source only): `modifyChatParticipants` (add / remove a user), and
 `getAttachmentTarget` (returns a pre-signed upload URL for media).
@@ -87,4 +88,5 @@ Not built (source only): `modifyChatParticipants` (add / remove a user), and
 | `FAILURE` "not a participant" | sender is not in the chat |
 | `FAILURE` "too many participants" | more than 100 |
 | `FAILURE` "client not found", "cannot remove the client you are using", "this client was removed" | `removeClient` (step 8) |
+| `FAILURE` "targetUserId missing" | `getLastSeen` (step 9) |
 | Socket closed by server | bad JSON, (step 6) no `pong` in time, or (step 8) a 4th client, code 1008 |
