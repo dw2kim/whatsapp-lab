@@ -32,4 +32,9 @@ class LocalRouter implements Router {
     public boolean push(String userId, String json) {
         return sockets.push(userId, json);
     }
+
+    @Override
+    public boolean isOnline(String userId) {
+        return sockets.has(userId);
+    }
 }

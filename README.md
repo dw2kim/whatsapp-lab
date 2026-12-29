@@ -25,7 +25,7 @@ template (see [`KICKOFF.md`](KICKOFF.md)).
 | 6 | [Dead connections: heartbeats](docs/steps/step-06-heartbeats.md) | Time to detect a silent client | Done |
 | 7 | [Dropped pushes: a sequence number in the heartbeat](docs/steps/step-07-dropped-pushes.md) | Time to recover, polling vs heartbeat | Done |
 | 8 | [Several devices per user](docs/steps/step-08-several-devices.md) | One device offline, both catch up | Done |
-| 9 | Last seen | Writes per minute, naive vs on-disconnect | To do |
+| 9 | [Last seen](docs/steps/step-09-last-seen.md) | Writes per minute, naive vs on-disconnect | Done |
 
 Not built (notes only): media and blob storage, consistent hashing, Kafka per user. Why, per
 item: [`docs/design/00-approach.md`](docs/design/00-approach.md).

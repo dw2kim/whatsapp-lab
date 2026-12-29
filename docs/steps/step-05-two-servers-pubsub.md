@@ -296,6 +296,7 @@ can come twice; clients drop it by message id.
   would subscribe without waiting in line, for example with the Lettuce client directly.
 - If the subscribe fails while bob connects, he stays online without live pushes until he
   reconnects. Nobody notices. Step 7 (sequence in the heartbeat) is the fix for that.
+  (Since step 9 the server tries the subscribe again every 10 s.)
 
 ## What to understand
 

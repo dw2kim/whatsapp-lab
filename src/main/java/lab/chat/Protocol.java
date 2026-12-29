@@ -16,7 +16,7 @@ final class Protocol {
 
     /** Client -> server. One shape for all commands; each type uses some of the fields. */
     record Command(String type, List<String> participants, String name, Long chatId, String body,
-            Long messageId, Long afterSeq, String clientId) {
+            Long messageId, Long afterSeq, String clientId, String targetUserId) {
     }
 
     // Server -> client: replies.
@@ -36,6 +36,13 @@ final class Protocol {
     record ClientRemoved(String type, String status) {
         ClientRemoved() {
             this("removeClient", "SUCCESS");
+        }
+    }
+
+    /** Step 9. lastSeen is "ONLINE", a time, or null: never seen. */
+    record LastSeenIs(String type, String status, String targetUserId, String lastSeen) {
+        LastSeenIs(String targetUserId, String lastSeen) {
+            this("getLastSeen", "SUCCESS", targetUserId, lastSeen);
         }
     }
 

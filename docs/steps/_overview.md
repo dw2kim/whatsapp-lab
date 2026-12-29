@@ -25,5 +25,5 @@ reach every recipient, even one who was offline when it was sent?
 8. **[Several devices per user](step-08-several-devices.md).** The phone acks, the inbox row is
    gone, the laptop gets 0 of 6000 messages. Move to one inbox per client (max 3): both devices,
    and the sender's other ones, get all 6000.
-9. **Last seen.** Writing `last_seen` on every heartbeat is a flood of writes. Write only on
-   disconnect, and compare writes per minute for the same 1,000 connected clients.
+9. **[Last seen](step-09-last-seen.md).** Writing `last_seen` on every heartbeat is a flood of writes.
+   Write only on disconnect: 1100 writes instead of about 5950, for 1000 clients in a minute.

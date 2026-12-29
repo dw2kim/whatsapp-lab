@@ -193,9 +193,20 @@ that removes it). See ADR-0006.
 | Bad: write on every heartbeat or message | `last_seen = now()` each time | Millions of writes/s for data that is stale at once |
 | Great: use the connections | Write only on disconnect (keep the newest: conditional update); ask the target's server via pub/sub if they are online now | Two answers may arrive at different times; a crashed server misses a disconnect (also write on connect to be safe) |
 
-**Lab:** built simpler: Postgres `update ... set last_seen = :t where last_seen < :t` on
-disconnect, plus "online" if the user has a live socket. **Measure:** writes per minute, naive
-vs on-disconnect, for the same 1,000 connected clients.
+**Lab:** built simpler: a Postgres upsert on disconnect that only moves the time forward, plus "online"
+if any server is subscribed to the user's channel (one answer instead of two, ADR-0007). **Measure:**
+writes per minute, naive vs on-disconnect, for the same 1,000 connected clients.
+
+Step 9 (`load/last-seen.js`, 1000 clients for a minute, ping every 10 s, 100 of them drop once, 3 runs
+each):
+
+| Written | Pongs | Disconnects | Writes |
+| --- | --- | --- | --- |
+| on every pong | 5945-5950 | 1100 | 5945-5950 |
+| on disconnect | 5947-5955 | 1100 | 1100 |
+
+1000 of the 1100 are everybody leaving at the end. A crashed server writes nothing; writing on connect
+too would help, not built.
 
 ---
 

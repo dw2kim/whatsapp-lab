@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
@@ -45,6 +46,11 @@ class Sockets {
 
     boolean has(String userId) {
         return byUser.containsKey(userId);
+    }
+
+    /** Everyone with an open socket here. */
+    Set<String> users() {
+        return Set.copyOf(byUser.keySet());
     }
 
     /** Is this the client's newest socket here? An older one gets no pushes any more. */

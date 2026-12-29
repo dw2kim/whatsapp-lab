@@ -67,7 +67,7 @@ So the lab spends one step on the basics (step 2) and the rest on what breaks.
 | Polling / gap detection / sequence in heartbeat | **Built and measured** (step 7): polling vs heartbeat sequence |
 | Out-of-order: server timestamp | **Built simpler**: `created_at` from the database, no step |
 | Multiple clients per user | **Built** (step 8) |
-| Last seen | **Built simpler** (step 9): Postgres conditional update instead of DynamoDB |
+| Last seen | **Built simpler** (step 9): Postgres conditional update instead of DynamoDB; "online" from the Pub/Sub subscriptions |
 | 30-day TTL | **Built simpler**: a scheduled delete, added when a step needs it |
 | Media: blob storage, pre-signed URLs, CDN | **Notes only**: teaches storage, not delivery |
 | L4 load balancer | **Notes only**: in step 5 clients pick an app port at random |
