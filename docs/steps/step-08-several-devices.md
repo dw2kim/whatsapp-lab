@@ -22,8 +22,7 @@ own inbox.
 
 Not here: history for a new device (it gets messages from the moment it is added), forgetting a
 device by itself after 30 days, and closing the socket of a device that you remove while it is
-online. Ids are not URL-decoded, so use simple ones: `my%20phone` is stored just like that, and
-`removeClient` with `my phone` does not find it.
+online. (Ids are percent-decoded since the web demo; in this step `my%20phone` was stored just like that.)
 
 ## How to run it
 
