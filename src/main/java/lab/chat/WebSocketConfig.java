@@ -53,11 +53,12 @@ class WebSocketConfig implements WebSocketConfigurer {
             String clientId;
             try {
                 // The raw query: request.getURI() quietly repairs a broken escape like %zz.
-                String raw = ((ServletServerHttpRequest) request).getServletRequest().getQueryString();
-                var query = UriComponentsBuilder.newInstance().query(raw).build().getQueryParams();
+                var servletRequest = ((ServletServerHttpRequest) request).getServletRequest();
+                servletRequest.getParameterMap();          // Tomcat's own check; else it answers 500 later
+                var query = UriComponentsBuilder.newInstance().query(servletRequest.getQueryString()).build().getQueryParams();
                 userId = decode(query.getFirst("userId"));
                 clientId = decode(query.getFirst("clientId"));
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException | IllegalStateException e) {
                 response.setStatusCode(HttpStatus.BAD_REQUEST);
                 return false;
             }

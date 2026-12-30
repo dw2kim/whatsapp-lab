@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import lab.TestcontainersConfig;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,6 +27,9 @@ class DemoOffTest {
     JsonMapper json;
 
     @Autowired
+    JdbcClient db;
+
+    @Autowired
     ObjectProvider<DemoLimits> limits;
 
     @Autowired
@@ -35,6 +39,8 @@ class DemoOffTest {
     void noLimits() throws Exception {
         assertThat(limits.getIfAvailable()).isNull();
         assertThat(cleanup.getIfAvailable()).isNull();
+        assertThat(db.sql("select count(*) from pg_indexes where indexname like 'demo%'").query(Long.class).single())
+                .as("the load tests write as fast as before").isZero();
         TestClient ana = new TestClient(HttpClient.newHttpClient(), port, "x".repeat(41), json).awaitSynced();
         long chatId = DemoTest.createChat(ana, "o1-bob");
         for (int i = 0; i < 31; i++) {

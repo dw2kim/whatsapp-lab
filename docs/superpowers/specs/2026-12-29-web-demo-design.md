@@ -98,7 +98,9 @@ SUCCESS is marked "not sent", with a button to send it again.
 | Name / message length | 40 / 500 characters |
 | Messages per connection | 30 per minute |
 | Connections at a time | 200 |
-| Messages stored at a time | 50,000, then "the demo is full" |
+| New connections, all visitors together | 300 per minute, then "the demo is busy" |
+| Messages and chats stored at a time | 50,000, then "the demo is full" |
+| People in a chat | 10 |
 | Everything older than a day | deleted every hour (so the 30-day promise does not hold in the demo) |
 
 Known limit: the number in the name is not a password. Whoever knows `bob#4821` can connect as him. The page

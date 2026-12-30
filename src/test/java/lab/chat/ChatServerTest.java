@@ -223,7 +223,6 @@ class ChatServerTest {
         assertThat(json.readTree(res.body()).get("status").asString()).isEqualTo("UP");
     }
 
-    /** Waits for "synced": the socket opens a moment before the server knows the client. */
     /** The web demo's names: bob#4821 has to be sent as bob%234821, and Korean letters are encoded too. */
     @Test
     void idsAreDecoded() throws Exception {
@@ -236,9 +235,10 @@ class ChatServerTest {
                 .containsExactlyInAnyOrder("n1-ana#4821", "n1-\uBBFC");
     }
 
-    /** Not an escape, and a character Postgres cannot store. java.net.URI refuses %zz, so by hand. */
+    /** Not an escape, not UTF-8, and a character Postgres cannot store. java.net.URI refuses %zz, so by hand. */
     @ParameterizedTest
-    @ValueSource(strings = {"userId=%zz", "userId=a%00", "userId=n2-ana&clientId=%zz"})
+    @ValueSource(strings = {"userId=%zz", "userId=a%00", "userId=n2-ana&clientId=%zz",
+            "userId=a%FF", "userId=a&other=%zz", "userId=a&userId=%zz"})
     void brokenIdIsRefused(String query) throws Exception {
         try (Socket socket = new Socket("localhost", port)) {
             socket.setSoTimeout(5_000);
@@ -256,6 +256,7 @@ class ChatServerTest {
         }
     }
 
+    /** Waits for "synced": the socket opens a moment before the server knows the client. */
     TestClient connect(String userId) throws InterruptedException {
         return new TestClient(http, port, userId, json).awaitSynced();
     }

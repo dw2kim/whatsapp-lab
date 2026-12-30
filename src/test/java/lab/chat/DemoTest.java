@@ -48,6 +48,17 @@ class DemoTest {
     void usualLimits() {
         limits.maxConnections = 200;
         limits.maxStored = 50_000;
+        limits.maxNewPerMinute = 300;
+    }
+
+    /** Every new name leaves a row in client and in last_seen, so a loop of connections fills the disk too. */
+    @Test
+    void refusesTooManyNewConnectionsInAMinute() throws Exception {
+        connect("d0-ana");
+        limits.maxNewPerMinute = 1;                        // this minute had one already
+        TestClient bob = new TestClient(http, port, "d0-bob", json);
+        assertThat(bob.closed().get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+        assertThat(rows("client", "d0-bob") + rows("last_seen", "d0-bob")).as("nothing written").isZero();
     }
 
     @Test
@@ -144,6 +155,7 @@ class DemoTest {
         store.addClient("d9-bob", "main");
         OffsetDateTime twoDaysAgo = OffsetDateTime.now().minusDays(2);
         db.sql("update chat set created_at = ? where id = ?").params(twoDaysAgo, old).update();
+        db.sql("update message set created_at = ? where chat_id = ?").params(twoDaysAgo, old).update();
         db.sql("update client set created_at = ? where user_id like 'd9-%'").param(twoDaysAgo).update();
         db.sql("insert into last_seen values ('d9-bob', ?), ('d9-ana', now())").param(twoDaysAgo).update();
 
@@ -155,6 +167,28 @@ class DemoTest {
         assertThat(rows("client", "d9-ana")).as("still in a chat").isOne();
         assertThat(rows("last_seen", "d9-bob")).isZero();
         assertThat(rows("last_seen", "d9-ana")).isOne();
+    }
+
+    /** What counts is the message's age: somebody still writes in this old chat. */
+    @Test
+    void cleanupKeepsAnOldChatInUse() {
+        long chatId = store.createChat("e1-ana", "old", List.of("e1-bob")).chatId();
+        long oldMessage = store.saveMessage("e1-ana", "main", chatId, "from yesterday").messageId();
+        store.saveMessage("e1-ana", "main", chatId, "from now");
+        OffsetDateTime twoDaysAgo = OffsetDateTime.now().minusDays(2);
+        db.sql("update chat set created_at = ? where id = ?").params(twoDaysAgo, chatId).update();
+        db.sql("update message set created_at = ? where id = ?").params(twoDaysAgo, oldMessage).update();
+
+        cleanup.deleteOlderThan(OffsetDateTime.now().minusDays(1));
+
+        assertThat(chatRows(chatId)).containsExactly(1L, 2L, 1L, 1L);
+        assertThat(count("select count(*) from message where id = ?", oldMessage)).isZero();
+    }
+
+    /** Without it Postgres reads all of inbox_entry for every message deleted: 20 s for 50,000. */
+    @Test
+    void cleanupHasItsIndex() {
+        assertThat(count("select count(*) from pg_indexes where indexname = ?", "demo_inbox_entry_message")).isOne();
     }
 
     /** Rows in chat, chat_participant, message, inbox_entry. */

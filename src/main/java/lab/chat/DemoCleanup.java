@@ -33,6 +33,9 @@ class DemoCleanup {
         this.db = db;
         this.transaction = transaction;
         this.limits = limits;
+        // Without it Postgres reads all of inbox_entry for every message it deletes. Not a Flyway file:
+        // only the demo deletes messages, and the lab's writes should not pay for it.
+        db.sql("create index if not exists demo_inbox_entry_message on inbox_entry (message_id)").update();
         timer.scheduleWithFixedDelay(this::cleanUp, 1, 60, TimeUnit.MINUTES);
     }
 
@@ -49,10 +52,16 @@ class DemoCleanup {
         transaction.executeWithoutResult(status -> {
             delete("""
                     delete from inbox_entry where message_id in (
-                      select m.id from message m join chat c on c.id = m.chat_id where c.created_at < ?)""", cutoff);
-            delete("delete from message where chat_id in (select id from chat where created_at < ?)", cutoff);
-            delete("delete from chat_participant where chat_id in (select id from chat where created_at < ?)", cutoff);
-            int chats = delete("delete from chat where created_at < ?", cutoff);
+                      select id from message where created_at < ?)""", cutoff);
+            delete("delete from message where created_at < ?", cutoff);
+            // An old chat stays as long as somebody writes in it.
+            delete("""
+                    delete from chat_participant where chat_id in (
+                      select id from chat c where created_at < ?
+                      and not exists (select 1 from message m where m.chat_id = c.id))""", cutoff);
+            int chats = delete("""
+                    delete from chat c where created_at < ?
+                    and not exists (select 1 from message m where m.chat_id = c.id)""", cutoff);
             delete("""
                     delete from client c where created_at < ?
                     and not exists (select 1 from chat_participant p where p.user_id = c.user_id)""", cutoff);

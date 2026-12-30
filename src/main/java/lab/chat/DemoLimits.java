@@ -32,14 +32,18 @@ class DemoLimits extends WebSocketHandlerDecorator {
     static final int MAX_PER_MINUTE = 30;
     static final int MAX_PARTICIPANTS = 10;
     private static final String FULL = "the demo is full, try again later";
+    private static final String BUSY = "the demo is busy, try again in a minute";
 
     /** Changed by tests only. */
     volatile int maxConnections = 200;
     volatile long maxStored = 50_000;
+    volatile int maxNewPerMinute = 300;
 
     private final JdbcClient db;
     private final JsonMapper json;
 
+    /** All new connections together: each new name leaves a row in client and in last_seen. */
+    private final Minute connected = new Minute();
     /** Session id -> what this connection stored lately. Refused connections are not in here. */
     private final Map<String, Minute> open = new ConcurrentHashMap<>();
     /** Messages and chats in the database, roughly: counted now and then, +1 in between. */
@@ -66,7 +70,7 @@ class DemoLimits extends WebSocketHandlerDecorator {
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
         String refused = tooLong((String) session.getAttributes().get(ChatSocketHandler.USER_ID))
                 || tooLong((String) session.getAttributes().get(ChatSocketHandler.CLIENT_ID)) ? "name too long"
-                : admit(session) ? null : FULL;
+                : admit(session);
         if (refused != null) {
             session.close(CloseStatus.POLICY_VIOLATION.withReason(refused));
             return;
@@ -74,13 +78,16 @@ class DemoLimits extends WebSocketHandlerDecorator {
         super.afterConnectionEstablished(session);
     }
 
-    /** synchronized: two connections must not both take the last place. */
-    private synchronized boolean admit(WebSocketSession session) {
+    /** Null, or why not. synchronized: two connections must not both take the last place. */
+    private synchronized String admit(WebSocketSession session) {
         if (open.size() >= maxConnections) {
-            return false;
+            return FULL;
+        }
+        if (!connected.oneMore(maxNewPerMinute)) {
+            return BUSY;
         }
         open.put(session.getId(), new Minute());
-        return true;
+        return null;
     }
 
     @Override
@@ -119,7 +126,7 @@ class DemoLimits extends WebSocketHandlerDecorator {
         if (participants.size() > MAX_PARTICIPANTS) {
             return "too many participants";
         }
-        if (!minute.oneMore()) {
+        if (!minute.oneMore(MAX_PER_MINUTE)) {
             return "too fast, wait a minute";
         }
         if (stored.get() >= maxStored) {
@@ -147,18 +154,21 @@ class DemoLimits extends WebSocketHandlerDecorator {
         return name != null && name.codePointCount(0, name.length()) > MAX_NAME;
     }
 
-    /** Used by one thread at a time: a connection's messages are handled one after the other. */
+    /**
+     * Used by one thread at a time: a connection's messages are handled one after the other, and
+     * admit() is synchronized.
+     */
     private static class Minute {
         private long startedAt = System.nanoTime();
         private int count;
 
-        boolean oneMore() {
+        boolean oneMore(int max) {
             long now = System.nanoTime();
             if (now - startedAt >= TimeUnit.MINUTES.toNanos(1)) {
                 startedAt = now;
                 count = 0;
             }
-            return ++count <= MAX_PER_MINUTE;
+            return ++count <= max;
         }
     }
 }
