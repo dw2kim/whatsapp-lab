@@ -155,6 +155,7 @@ java client/ChatClient.java alice/phone   # step 8: one of alice's devices (clie
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e DEVICES=own grafana/k6 run - < load/devices.js   # step 8: DEVICES=own (default) | shared (the break), does the laptop get what the phone got
 LAST_SEEN=heartbeat ./mvnw spring-boot:run   # step 9: write "last seen" on every pong (the break); default disconnect
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/last-seen.js   # step 9: 1000 users for a minute; count the writes in Postgres after stopping the app
+DEMO=true ./mvnw spring-boot:run   # the public web demo: limits per visitor (DemoLimits), rows older than a day deleted; default off
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

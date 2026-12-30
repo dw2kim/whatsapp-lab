@@ -3,6 +3,7 @@ package lab.chat;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
@@ -24,10 +25,12 @@ import org.springframework.web.util.UriUtils;
 @EnableWebSocket
 class WebSocketConfig implements WebSocketConfigurer {
 
-    private final ChatSocketHandler handler;
+    private final WebSocketHandler handler;
 
-    WebSocketConfig(ChatSocketHandler handler) {
-        this.handler = handler;
+    /** With DEMO=true the limits stand in front of the handler. */
+    WebSocketConfig(ChatSocketHandler handler, ObjectProvider<DemoLimits> limits) {
+        DemoLimits inFront = limits.getIfAvailable();
+        this.handler = inFront == null ? handler : inFront;
     }
 
     @Override

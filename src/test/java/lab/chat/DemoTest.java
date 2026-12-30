@@ -1,0 +1,195 @@
+package lab.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.http.HttpClient;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import lab.TestcontainersConfig;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** DEMO=true: what a stranger can fill up on the public server. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "lab.demo=true")
+@Import(TestcontainersConfig.class)
+class DemoTest {
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JsonMapper json;
+
+    @Autowired
+    JdbcClient db;
+
+    @Autowired
+    ChatStore store;
+
+    @Autowired
+    DemoLimits limits;
+
+    @Autowired
+    DemoCleanup cleanup;
+
+    final HttpClient http = HttpClient.newHttpClient();
+
+    @AfterEach
+    void usualLimits() {
+        limits.maxConnections = 200;
+        limits.maxStored = 50_000;
+    }
+
+    @Test
+    void refusesOneConnectionTooMany() throws Exception {
+        limits.maxConnections = limits.connections() + 1;
+        connect("d1-ana");
+        TestClient bob = new TestClient(http, port, "d1-bob", json);
+        assertThat(bob.closed().get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+        assertThat(rows("client", "d1-bob") + rows("last_seen", "d1-bob")).as("nothing written").isZero();
+    }
+
+    @Test
+    void aClosedConnectionMakesRoom() throws Exception {
+        TestClient ana = connect("d2-ana");
+        int before = limits.connections();
+        limits.maxConnections = before;
+        ana.close();
+        ChatServerTest.await(() -> limits.connections() < before);
+        connect("d2-bob");
+    }
+
+    @Test
+    void refusesALongName() throws Exception {
+        connect("d3-" + "x".repeat(37));
+        TestClient tooLong = new TestClient(http, port, "d3-" + "x".repeat(38), json);
+        assertThat(tooLong.closed().get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+        connect("d3-" + "%F0%9F%98%80".repeat(37));        // an emoji counts once
+    }
+
+    @Test
+    void refusesALongMessage() throws Exception {
+        TestClient ana = connect("d4-ana");
+        long chatId = createChat(ana, "d4-bob");
+        assertThat(send(ana, chatId, "x".repeat(500)).get("status").asString()).isEqualTo("SUCCESS");
+        assertFailure(send(ana, chatId, "x".repeat(501)), "message too long");
+    }
+
+    @Test
+    void refusesTheThirtyFirstInAMinute() throws Exception {
+        TestClient ana = connect("d5-ana");
+        long chatId = createChat(ana, "d5-bob");           // counts too
+        for (int i = 0; i < 29; i++) {
+            assertThat(send(ana, chatId, "hi").get("status").asString()).isEqualTo("SUCCESS");
+        }
+        assertFailure(send(ana, chatId, "hi"), "too fast, wait a minute");
+        TestClient bob = connect("d5-bob");
+        assertThat(bob.next().get("type").asString()).isEqualTo("chatUpdate");
+    }
+
+    @Test
+    void acksAndPongsAreNotCounted() throws Exception {
+        TestClient ana = connect("d6-ana");
+        long chatId = createChat(ana, "d6-bob");
+        for (int i = 0; i < 40; i++) {
+            ana.send("{\"type\":\"ack\",\"messageId\":1}");
+            ana.send("{\"type\":\"pong\"}");
+        }
+        assertThat(send(ana, chatId, "hi").get("status").asString()).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void refusesToStoreMoreWhenFull() throws Exception {
+        TestClient ana = connect("d7-ana");
+        long chatId = createChat(ana, "d7-bob");
+        limits.recount();
+        long stored = db.sql("select (select count(*) from message) + (select count(*) from chat)")
+                .query(Long.class).single();
+        limits.maxStored = stored + 1;
+        assertThat(send(ana, chatId, "the last one").get("status").asString()).isEqualTo("SUCCESS");
+        assertFailure(send(ana, chatId, "hi"), "the demo is full, try again later");
+        ana.send("{\"type\":\"createChat\",\"participants\":[\"d7-carol\"]}");
+        assertFailure(ana.next(), "the demo is full, try again later");
+    }
+
+    @Test
+    void refusesLongNamesAndBigGroupsInAChat() throws Exception {
+        TestClient ana = connect("d8-ana");
+        String longName = "x".repeat(41);
+        ana.send("{\"type\":\"createChat\",\"participants\":[\"" + longName + "\"]}");
+        assertFailure(ana.next(), "name too long");
+        ana.send("{\"type\":\"createChat\",\"participants\":[\"d8-bob\"],\"name\":\"" + longName + "\"}");
+        assertFailure(ana.next(), "name too long");
+        ana.send("{\"type\":\"createChat\",\"participants\":[1,2,3,4,5,6,7,8,9,10,11]}");
+        assertFailure(ana.next(), "too many participants");
+    }
+
+    @Test
+    void cleanupDeletesOldChatsAndKeepsNewOnes() {
+        long old = store.createChat("d9-ana", "old", List.of("d9-bob")).chatId();
+        long fresh = store.createChat("d9-ana", "new", List.of("d9-carol")).chatId();
+        store.saveMessage("d9-ana", "main", old, "hi");
+        store.saveMessage("d9-ana", "main", fresh, "hi");
+        store.addClient("d9-ana", "main");
+        store.addClient("d9-bob", "main");
+        OffsetDateTime twoDaysAgo = OffsetDateTime.now().minusDays(2);
+        db.sql("update chat set created_at = ? where id = ?").params(twoDaysAgo, old).update();
+        db.sql("update client set created_at = ? where user_id like 'd9-%'").param(twoDaysAgo).update();
+        db.sql("insert into last_seen values ('d9-bob', ?), ('d9-ana', now())").param(twoDaysAgo).update();
+
+        cleanup.deleteOlderThan(OffsetDateTime.now().minusDays(1));
+
+        assertThat(chatRows(old)).containsExactly(0L, 0L, 0L, 0L);
+        assertThat(chatRows(fresh)).containsExactly(1L, 2L, 1L, 1L);
+        assertThat(rows("client", "d9-bob")).as("in no chat any more").isZero();
+        assertThat(rows("client", "d9-ana")).as("still in a chat").isOne();
+        assertThat(rows("last_seen", "d9-bob")).isZero();
+        assertThat(rows("last_seen", "d9-ana")).isOne();
+    }
+
+    /** Rows in chat, chat_participant, message, inbox_entry. */
+    List<Long> chatRows(long chatId) {
+        return List.of(
+                count("select count(*) from chat where id = ?", chatId),
+                count("select count(*) from chat_participant where chat_id = ?", chatId),
+                count("select count(*) from message where chat_id = ?", chatId),
+                count("select count(*) from inbox_entry i join message m on m.id = i.message_id where m.chat_id = ?", chatId));
+    }
+
+    long rows(String table, String userId) {
+        return count("select count(*) from " + table + " where user_id = ?", userId);
+    }
+
+    long count(String sql, Object param) {
+        return db.sql(sql).param(param).query(Long.class).single();
+    }
+
+    TestClient connect(String client) throws InterruptedException {
+        return new TestClient(http, port, client, json).awaitSynced();
+    }
+
+    static long createChat(TestClient creator, String other) throws InterruptedException {
+        creator.send("{\"type\":\"createChat\",\"participants\":[\"" + other + "\"]}");
+        return creator.next().get("chatId").asLong();
+    }
+
+    static JsonNode send(TestClient sender, long chatId, String body) throws InterruptedException {
+        sender.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"" + body + "\"}");
+        return sender.next();
+    }
+
+    static void assertFailure(JsonNode reply, String reason) {
+        assertThat(reply.get("status").asString()).isEqualTo("FAILURE");
+        assertThat(reply.get("reason").asString()).isEqualTo(reason);
+    }
+}
