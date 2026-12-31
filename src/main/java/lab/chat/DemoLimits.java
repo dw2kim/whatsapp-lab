@@ -1,6 +1,7 @@
 package lab.chat;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -105,7 +106,7 @@ class DemoLimits extends WebSocketHandlerDecorator {
         }
         Protocol.Command cmd = message instanceof TextMessage text ? parse(text) : null;
         if (cmd != null && ("sendMessage".equals(cmd.type()) || "createChat".equals(cmd.type()))) {
-            String refused = refusal(cmd, minute);
+            String refused = refusal((String) session.getAttributes().get(ChatSocketHandler.USER_ID), cmd, minute);
             if (refused != null) {
                 reply(session, new Protocol.Failed(cmd.type(), refused));
                 return;
@@ -115,7 +116,7 @@ class DemoLimits extends WebSocketHandlerDecorator {
     }
 
     /** Only what is stored is limited: acks and pongs must always get through. */
-    private String refusal(Protocol.Command cmd, Minute minute) {
+    private String refusal(String userId, Protocol.Command cmd, Minute minute) {
         List<String> participants = cmd.participants() == null ? List.of() : cmd.participants();
         if (cmd.body() != null && cmd.body().length() > MAX_BODY) {
             return "message too long";
@@ -123,7 +124,9 @@ class DemoLimits extends WebSocketHandlerDecorator {
         if (tooLong(cmd.name()) || participants.stream().anyMatch(DemoLimits::tooLong)) {
             return "name too long";
         }
-        if (participants.size() > MAX_PARTICIPANTS) {
+        var people = new HashSet<>(participants);
+        people.add(userId);                                // createChat adds the creator too
+        if (people.size() > MAX_PARTICIPANTS) {
             return "too many participants";
         }
         if (!minute.oneMore(MAX_PER_MINUTE)) {

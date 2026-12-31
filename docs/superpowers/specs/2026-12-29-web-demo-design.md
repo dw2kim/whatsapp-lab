@@ -100,8 +100,12 @@ SUCCESS is marked "not sent", with a button to send it again.
 | Connections at a time | 200 |
 | New connections, all visitors together | 300 per minute, then "the demo is busy" |
 | Messages and chats stored at a time | 50,000, then "the demo is full" |
-| People in a chat | 10 |
+| People in a chat, with the creator | 10 |
 | Everything older than a day | deleted every hour (so the 30-day promise does not hold in the demo) |
+
+Why one day and not 30: a visitor's name lives only in the browser tab, so nobody can come back for older
+messages. A full demo also has room again after a day. The disk is not the reason: 50,000 messages, all
+undelivered in the biggest chats, take about 300 MB.
 
 Known limit: the number in the name is not a password. Whoever knows `bob#4821` can connect as him. The page
 says: do not write anything private.
@@ -118,8 +122,8 @@ says: do not write anything private.
 1. Server changes. 2. The page, running locally. 3. Online. 4. The entry in the `daewonkim` repo
 (`src/projects.ts`). One PR each.
 
-## Still open
+## Where the server runs
 
-- **Where the server runs.** Render's free plan sleeps (first visitor waits 1-3 minutes) and deletes its
-  Postgres after about 30 days. The other two live labs run on the Raspberry Pi behind a Cloudflare
-  Tunnel. Needed for part 3 only.
+On the Raspberry Pi 5 behind a Cloudflare Tunnel, like the other two live labs. Render's free plan sleeps
+(first visitor waits 1-3 minutes) and deletes its Postgres after about 30 days. Details in the plan for
+part 3.

@@ -36,9 +36,10 @@ The mapping from lab steps to these stages is in `docs/design/00-approach.md`.
 they were offline or their connection dropped (within 30 days).** Every step keeps this true,
 or demonstrably breaks it on purpose in a "break it" step. Exception: steps 2-3 knowingly
 lack the inbox (step 2 builds the naive server, step 3 measures the loss); step 4 restores
-the invariant. Duplicates are allowed (clients drop them by message id); order is best
-effort (server timestamp). PostgreSQL is the source of truth; anything in Redis is an
-optimization or short-lived state, never the record.
+the invariant. The public web demo (`DEMO=true`, off by default) is also an exception: it
+deletes everything older than a day, delivered or not. Duplicates are allowed (clients drop them by
+message id); order is best effort (server timestamp). PostgreSQL is the source of truth;
+anything in Redis is an optimization or short-lived state, never the record.
 
 ## How Daewon wants to work
 

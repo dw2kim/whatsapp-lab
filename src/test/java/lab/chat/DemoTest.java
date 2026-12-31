@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.http.HttpClient;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import lab.TestcontainersConfig;
 import tools.jackson.databind.JsonNode;
@@ -41,6 +43,9 @@ class DemoTest {
 
     @Autowired
     DemoCleanup cleanup;
+
+    @Autowired
+    TransactionTemplate transaction;
 
     final HttpClient http = HttpClient.newHttpClient();
 
@@ -134,15 +139,22 @@ class DemoTest {
     }
 
     @Test
-    void refusesLongNamesAndBigGroupsInAChat() throws Exception {
+    void refusesLongNamesInAChat() throws Exception {
         TestClient ana = connect("d8-ana");
         String longName = "x".repeat(41);
         ana.send("{\"type\":\"createChat\",\"participants\":[\"" + longName + "\"]}");
         assertFailure(ana.next(), "name too long");
         ana.send("{\"type\":\"createChat\",\"participants\":[\"d8-bob\"],\"name\":\"" + longName + "\"}");
         assertFailure(ana.next(), "name too long");
-        ana.send("{\"type\":\"createChat\",\"participants\":[1,2,3,4,5,6,7,8,9,10,11]}");
+    }
+
+    @Test
+    void theCreatorCountsAsOneOfTheTen() throws Exception {
+        TestClient ana = connect("e2-ana");
+        ana.send("{\"type\":\"createChat\",\"participants\":[1,2,3,4,5,6,7,8,9,10]}");
         assertFailure(ana.next(), "too many participants");
+        ana.send("{\"type\":\"createChat\",\"participants\":[1,2,3,4,5,6,7,8,9,\"e2-ana\"]}");
+        assertThat(ana.next().get("status").asString()).isEqualTo("SUCCESS");
     }
 
     @Test
@@ -183,6 +195,48 @@ class DemoTest {
 
         assertThat(chatRows(chatId)).containsExactly(1L, 2L, 1L, 1L);
         assertThat(count("select count(*) from message where id = ?", oldMessage)).isZero();
+    }
+
+    /** Somebody writes in an old chat during the cleanup: the chat goes or stays, but never without its people. */
+    @Test
+    void cleanupNeverLeavesAChatWithoutPeople() throws Exception {
+        long chatId = store.createChat("e3-ana", "old", List.of("e3-bob")).chatId();
+        db.sql("update chat set created_at = ? where id = ?").params(OffsetDateTime.now().minusDays(2), chatId).update();
+
+        CompletableFuture<Void> cleaning = new CompletableFuture<>();
+        CompletableFuture<Void> writing = new CompletableFuture<>();
+        transaction.executeWithoutResult(status -> {
+            // Stops the cleanup halfway, where it deletes the participants.
+            db.sql("select user_id from chat_participant where chat_id = ? for update").param(chatId)
+                    .query(String.class).list();
+            cleaning.completeAsync(() -> {
+                cleanup.deleteOlderThan(OffsetDateTime.now().minusDays(1));
+                return null;
+            });
+            awaitWaiting(1, cleaning);
+            writing.completeAsync(() -> {
+                store.saveMessage("e3-ana", "main", chatId, "hi");
+                return null;
+            });
+            awaitWaiting(2, writing);
+        });
+        cleaning.get(10, TimeUnit.SECONDS);
+        writing.handle((ok, e) -> null).get(10, TimeUnit.SECONDS);     // may fail: no SUCCESS, nothing promised
+
+        long chats = count("select count(*) from chat where id = ?", chatId);
+        assertThat(count("select count(*) from chat_participant where chat_id = ?", chatId)).isEqualTo(2 * chats);
+    }
+
+    /** Until n statements wait for a lock, or this one is done. */
+    void awaitWaiting(int n, CompletableFuture<?> or) {
+        try {
+            ChatServerTest.await(() -> or.isDone() || db.sql("""
+                    select count(*) from pg_stat_activity
+                    where datname = current_database() and wait_event_type = 'Lock'""")
+                    .query(Long.class).single() >= n);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Without it Postgres reads all of inbox_entry for every message deleted: 20 s for 50,000. */

@@ -50,6 +50,9 @@ class DemoCleanup {
 
     void deleteOlderThan(OffsetDateTime cutoff) {
         transaction.executeWithoutResult(status -> {
+            // A new message in an old chat waits until we are done. Otherwise it could arrive halfway:
+            // the participants are gone already, but the chat stays.
+            db.sql("select id from chat where created_at < ? for update").param(cutoff).query(Long.class).list();
             delete("""
                     delete from inbox_entry where message_id in (
                       select id from message where created_at < ?)""", cutoff);

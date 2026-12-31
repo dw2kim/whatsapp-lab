@@ -32,6 +32,8 @@
   and an inbox entry is deleted only after the client's `ack`.
   Exception: steps 2-3 knowingly lack the inbox (step 2 builds the
   naive server, step 3 measures the loss); step 4 restores it.
+  The public web demo (`DEMO=true`, off by default) is also an exception:
+  it deletes everything older than a day, delivered or not.
 - **PostgreSQL:** Source of truth. Redis holds only
   cache or short-lived state.
 - **Transactions:** Stay short and never wait on
