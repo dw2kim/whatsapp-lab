@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { type Connection, otherIn } from './connection'
-import { type Lab, MAX_USERS, waitingFor } from './lab'
+import { firstToOpen, type Lab, MAX_USERS, waitingFor } from './lab'
 import { Avatar } from './components/Avatar'
 import { NameForm } from './components/NameForm'
 import { Phone } from './components/Phone'
@@ -19,19 +19,21 @@ export default function App({ lab }: { lab: Lab }) {
     },
     () => narrow.matches,
   )
-  /** User -> the other user of their open chat. Without one, their first chat is open. */
+  /** User -> the other user of the chat they picked. Before that, see firstToOpen. */
   const [opened, setOpened] = useState<Record<string, string>>({})
   /** "user other" -> how many messages of the other this phone has shown. */
   const [read, setRead] = useState<Record<string, number>>({})
   const [tab, setTab] = useState<string>()
-  const [added, setAdded] = useState<string>()
+  /** Where the keyboard goes next, when the button that was pressed is gone. count: also twice the same phone. */
+  const [focus, setFocus] = useState<{ phone?: string; count: number }>({ count: 0 })
   const [naming, setNaming] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
 
   const { users, bot } = lab
   const active = users.find((u) => idOf(u) === tab) ?? users[0]
   const hidden = (u: Connection) => isNarrow && u !== active
 
-  const openIn = (u: Connection) => opened[idOf(u)] ?? (u.state.chats[0] && otherIn(u.state.chats[0], idOf(u)))
+  const openIn = (u: Connection) => opened[idOf(u)] ?? firstToOpen(u, bot ? idOf(bot) : undefined)
   const incoming = (u: Connection, other: string) => u.state.messages.filter((m) => m.senderId === other).length
   const unread = (u: Connection, other: string) =>
     !hidden(u) && openIn(u) === other ? 0 : incoming(u, other) - (read[`${idOf(u)} ${other}`] ?? 0)
@@ -64,11 +66,22 @@ export default function App({ lab }: { lab: Lab }) {
   }, [lab])
 
   function add(name: string) {
+    const second = users.length === 1
     const user = lab.addUser(name)
     if (!user) return
+    if (second) setOpened({})                              // the chat between the two opens, also if the bot's was picked
     setNaming(false)
     setTab(idOf(user))
-    setAdded(idOf(user))
+    focusOn(user)
+  }
+
+  function focusOn(user: Connection) {
+    setFocus(({ count }) => ({ phone: idOf(user), count: count + 1 }))
+  }
+
+  function addBot() {
+    lab.addBot()
+    focusOn(active)
   }
 
   function leave() {
@@ -76,7 +89,6 @@ export default function App({ lab }: { lab: Lab }) {
     setOpened({})
     setRead({})
     setTab(undefined)
-    setAdded(undefined)
     setNaming(false)
   }
 
@@ -84,16 +96,17 @@ export default function App({ lab }: { lab: Lab }) {
   const more = (users.length < MAX_USERS || !bot) && (
     <aside className={first ? 'more first' : 'more'}>
       {naming ? (
-        <NameForm label="Name of the next user?" button="ADD" onName={add} onCancel={() => setNaming(false)} />
+        <NameForm label="Name of the next user?" button="ADD" onName={add} onCancel={() => { setNaming(false); setCancelled(true) }} />
       ) : (
         <>
           {first && !bot && <p>You need somebody to talk to. Be two people at once!</p>}
           {users.length < MAX_USERS && (
-            <button className={first ? 'main big' : ''} onClick={() => setNaming(true)}>
+            <button className={first ? 'main big' : ''} autoFocus={cancelled}
+              onClick={() => { setNaming(true); setCancelled(false) }}>
               + ADD {first ? 'A SECOND' : 'ANOTHER'} USER
             </button>
           )}
-          {!bot && <button onClick={() => lab.addBot()}>CHAT WITH A BOT</button>}
+          {!bot && <button onClick={addBot}>CHAT WITH A BOT</button>}
         </>
       )}
     </aside>
@@ -123,7 +136,7 @@ export default function App({ lab }: { lab: Lab }) {
             <div className="phones">
               {users.map((u) => (
                 <Phone key={idOf(u)} user={u} botId={bot ? idOf(bot) : undefined} open={openIn(u)}
-                  unread={(other) => unread(u, other)} hidden={hidden(u)} takesFocus={added === idOf(u)}
+                  unread={(other) => unread(u, other)} hidden={hidden(u)} takesFocus={focus.phone === idOf(u) ? focus.count : 0}
                   onOpen={(other) => setOpened((o) => ({ ...o, [idOf(u)]: other }))} />
               ))}
 

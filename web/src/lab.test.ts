@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Connection } from './connection'
 import { FakeSocket } from './fakeSocket'
-import { Lab, waitingFor } from './lab'
+import { firstToOpen, Lab, waitingFor } from './lab'
 import { spriteFor } from './sprites'
 
 let saved: Map<string, string>
@@ -157,6 +157,17 @@ test('the bot answers, also after a refresh, and stops when everybody leaves', a
   lab.leave()
   await vi.advanceTimersByTimeAsync(60_000)
   expect(said()).toHaveLength(1)
+})
+
+test('the chat that opens first is with a person, and with the bot only if there is nobody else', () => {
+  const lab = newLab()
+  const ana = lab.addUser('ana')!
+  const bot = id(lab.addBot())
+  expect(firstToOpen(ana, bot)).toBeUndefined()
+  socketOf(ana).says({ type: 'chatUpdate', chatId: 1, name: '', participants: [bot, id(ana)] })
+  expect(firstToOpen(ana, bot)).toBe(bot)
+  socketOf(ana).says({ type: 'chatUpdate', chatId: 2, name: '', participants: ['bob#2', id(ana)] })
+  expect(firstToOpen(ana, bot)).toBe('bob#2')
 })
 
 test('waitingFor counts what an offline user has not got yet', async () => {

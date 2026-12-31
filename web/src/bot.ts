@@ -6,7 +6,7 @@ const BREAK_MS = 10_000
 
 const LINES = [
   'Beep boop. Message received!',
-  'Try "go offline" on your phone, then write to me from another user.',
+  'Try "go offline" on your phone, then write to yourself from another user.',
   'I only know a few lines, but I never lose a message.',
 ]
 

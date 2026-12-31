@@ -159,6 +159,14 @@ test('one chat per pair: a newer one takes over the messages', () => {
   expect(ana.state.messages.map((m) => m.chatId)).toEqual([9, 9])
 })
 
+test('a message for an older chat of the pair, which we never heard of, is shown in the newer one', () => {
+  const ana = new Connection('ana#1', 'ws://x/ws', FakeSocket.open)
+  ana.goOnline()
+  FakeSocket.last.says({ type: 'chatUpdate', chatId: 2, name: '', participants: ['ana#1', 'bob#2'] }, incoming(7))
+  expect(ana.state.chats.map((c) => c.id)).toEqual([2])
+  expect(ana.state.messages.map((m) => m.chatId)).toEqual([2])
+})
+
 test('a ping ahead of us sends one sync, not two', () => {
   online(3)
   const socket = FakeSocket.last

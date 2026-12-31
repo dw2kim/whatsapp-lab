@@ -29,7 +29,7 @@ test('reply: greeting, question, and three lines in turn', () => {
   expect(reply('who are you?', 0)).toBe('I am a very small bot. Ask me something easier!')
   expect([0, 1, 2, 3].map((turn) => reply('ok', turn))).toEqual([
     'Beep boop. Message received!',
-    'Try "go offline" on your phone, then write to me from another user.',
+    'Try "go offline" on your phone, then write to yourself from another user.',
     'I only know a few lines, but I never lose a message.',
     'Beep boop. Message received!',
   ])

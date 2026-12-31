@@ -150,6 +150,12 @@ export class Lab {
   }
 }
 
+/** The other user of the chat that opens by itself: a person first, the bot only if there is nobody else. */
+export function firstToOpen(user: Connection, botId: string | undefined): string | undefined {
+  const others = user.state.chats.map((chat) => otherIn(chat, user.state.userId))
+  return others.find((other) => other !== botId) ?? others[0]
+}
+
 /** Messages the others stored for this user that have not arrived yet. Only while the user is offline. */
 export function waitingFor(user: Connection, others: Connection[]): number {
   if (user.state.status !== 'offline') return 0

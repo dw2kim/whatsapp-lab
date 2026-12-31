@@ -80,10 +80,11 @@ SUCCESS is marked "not sent", with a button to send it again.
 - `web/`: React, Vite, TypeScript, as in the other labs. No other libraries at run time.
 - **One WebSocket per user**, straight to the server. The page answers `ping` and sends `ack`, like
   `client/ChatClient.java`. It drops duplicates by message id, and sends `sync` when its count is behind.
-- **Online status:** the server does not push it, so the page asks `getLastSeen` every 5 s for the chat that
-  is open.
+- **Online status:** the server does not push it, so the page asks `getLastSeen` every 5 s for each
+  chat in the list (3 at most).
 - **The bot** is one more WebSocket with its own name (`robo#7302`), new for each visitor. It has scripted
-  lines, no AI. After a few messages it says "brb" and goes offline for 10 s, then answers what it missed.
+  lines, no AI. After a few messages it says "brb" and goes offline for 10 s, then says how many
+  messages were waiting.
 - **Users survive a refresh** (kept in the tab's `sessionStorage`).
 
 ## Server changes

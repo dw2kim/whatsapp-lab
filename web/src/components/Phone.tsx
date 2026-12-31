@@ -14,8 +14,8 @@ type Props = {
   open: string | undefined
   unread: (other: string) => number
   hidden: boolean
-  /** Just added by the visitor: put the focus here. */
-  takesFocus: boolean
+  /** Above 0, and on every change: put the focus here. */
+  takesFocus: number
   onOpen: (other: string) => void
 }
 
@@ -25,10 +25,14 @@ export function Phone({ user, botId, open, unread, hidden, takesFocus, onOpen }:
   const online = status === 'online'
   const [wasOnline, setWasOnline] = useState(online)
   if (online && !wasOnline) setWasOnline(true)
+  /** Was the last time we were not online the visitor's own wish? */
+  const [byChoice, setByChoice] = useState(false)
+  if (status === 'offline' && !byChoice) setByChoice(true)
+  if (online && byChoice) setByChoice(false)
 
   const phone = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (takesFocus) phone.current?.focus()
+    if (takesFocus > 0) phone.current?.focus()
   }, [takesFocus])
 
   // The server does not tell us who comes and goes, so ask.
@@ -51,9 +55,13 @@ export function Phone({ user, botId, open, unread, hidden, takesFocus, onOpen }:
             {{ online: 'ONLINE', offline: 'OFFLINE', connecting: 'CONNECTING...', refused: 'NOT CONNECTED' }[status]}
           </p>
         </div>
-        {(online || status === 'connecting') &&
-          <button className="tiny" onClick={() => user.goOffline()}>GO OFFLINE</button>}
-        {status === 'offline' && <button className="tiny main" onClick={() => user.goOnline()}>GO ONLINE</button>}
+        {/* One button, so that the keyboard stays on it. */}
+        {status !== 'refused' && (
+          <button className={status === 'offline' ? 'tiny main' : 'tiny'}
+            onClick={() => (status === 'offline' ? user.goOnline() : user.goOffline())}>
+            {status === 'offline' ? 'GO ONLINE' : 'GO OFFLINE'}
+          </button>
+        )}
       </header>
 
       <div className="screen">
@@ -98,7 +106,8 @@ export function Phone({ user, botId, open, unread, hidden, takesFocus, onOpen }:
         )}
 
         {status === 'offline' && <p className="banner">zzz... offline</p>}
-        {status === 'connecting' && wasOnline && <p className="banner">Connection lost. Trying again...</p>}
+        {status === 'connecting' && wasOnline &&
+          <p className="banner">{byChoice ? 'Connecting...' : 'Connection lost. Trying again...'}</p>}
       </div>
 
       <Input online={online} ready={online && !!chat} to={open} onSend={(body) => chat && user.send(chat.id, body)} />
@@ -168,7 +177,10 @@ function Tick() {
 
 function Input({ online, ready, to, onSend }:
   { online: boolean; ready: boolean; to: string | undefined; onSend: (body: string) => void }) {
-  const [text, setText] = useState('')
+  /** One draft per chat. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const text = drafts[to ?? ''] ?? ''
+  const setText = (draft: string) => setDrafts((all) => ({ ...all, [to ?? '']: draft }))
   const field = useRef<HTMLTextAreaElement>(null)
 
   function submit(e: FormEvent | KeyboardEvent) {

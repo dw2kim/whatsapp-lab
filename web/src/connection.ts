@@ -260,15 +260,15 @@ export class Connection {
   }
 
   private newMessage(c: any) {
-    const chatId = this.replacedBy.get(c.chatId) ?? c.chatId
+    const newest = () => this.replacedBy.get(c.chatId) ?? c.chatId
     const mine = c.senderId === this.current.userId
     if (!this.current.messages.some((m) => m.id === c.messageId)) {
       // The chatUpdate can get lost. All chats on this page are between two users.
-      if (!mine && !this.current.chats.some((chat) => chat.id === chatId)) {
-        this.addChat({ id: chatId, participants: [this.current.userId, c.senderId] })
+      if (!mine && !this.current.chats.some((chat) => chat.id === newest())) {
+        this.addChat({ id: c.chatId, participants: [this.current.userId, c.senderId] })
       }
       const message: Message = {
-        key: `id-${c.messageId}`, id: c.messageId, chatId, senderId: c.senderId,
+        key: `id-${c.messageId}`, id: c.messageId, chatId: newest(), senderId: c.senderId,
         body: c.body, at: c.createdAt, state: 'stored',
       }
       this.addMessage(message)
