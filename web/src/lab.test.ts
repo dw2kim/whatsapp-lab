@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Connection } from './connection'
 import { FakeSocket } from './fakeSocket'
 import { Lab, waitingFor } from './lab'
+import { spriteFor } from './sprites'
 
 let saved: Map<string, string>
 const storage = {
@@ -65,6 +66,14 @@ test('the second user creates one chat with the first, the third creates two', a
   const carol = lab.addUser('carol')!
   synced(carol)
   expect(asked(carol)).toEqual([id(ana), id(bob)])
+})
+
+test('the users on one page never look the same', () => {
+  for (let i = 0; i < 50; i++) {
+    const lab = newLab(null)
+    const looks = ['ana', 'bob', 'carol'].map((name) => spriteFor(id(lab.addUser(name)!)))
+    expect(new Set(looks).size).toBe(3)
+  }
 })
 
 test('a 4th user is refused', () => {

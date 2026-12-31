@@ -1,6 +1,7 @@
 import { runBot } from './bot'
 import { type Connection, otherIn } from './connection'
 import { cleanName, withNumber } from './names'
+import { spriteFor } from './sprites'
 
 export const MAX_USERS = 3
 export const BOT_NAME = 'robo'
@@ -38,8 +39,10 @@ export class Lab {
   addUser(input: string): Connection | null {
     const name = cleanName(input)
     if (!name || this.users.length >= MAX_USERS) return null
+    // Another number gives another character: two phones on one page must not look the same.
+    const looks = this.users.map((u) => spriteFor(u.state.userId))
     let userId = withNumber(name)
-    while (this.everybody().some((c) => c.state.userId === userId)) userId = withNumber(name)
+    while (looks.includes(spriteFor(userId)) || userId === this.bot?.state.userId) userId = withNumber(name)
     const user = this.start(userId)
     this.users = [...this.users, user]
     this.save()
