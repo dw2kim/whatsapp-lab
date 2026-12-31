@@ -96,10 +96,14 @@ Out of scope unless a step says otherwise: media attachments (notes only), calls
 sign-up / login / profiles, end-to-end encryption, spam prevention, plus real payments, GDPR,
 backups, multi-region.
 
+Web demo (not a step): `web/` (React page) and `DemoLimits` / `DemoCleanup` are a showcase
+(`docs/decisions/0008-web-demo.md`). Keep demo code out of the lab's own classes. The page never opens a
+new tab or window. Read status and chat history come later.
+
 Deploy (not a step): Render free plans (`render.yaml`, `docs/deploy.md`) or AWS with Terraform
 (`infra/aws/`, `docs/deploy-aws.md`). Same image and env vars (`DB_HOST`, `DB_PORT`,
 `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `REDIS_URL`, `PORT`) with laptop defaults. CI runs tests,
-the image build and `terraform validate` on every PR; keep it green. Never commit Terraform
+the web build, the image build and `terraform validate` on every PR; keep it green. Never commit Terraform
 state; do commit `.terraform.lock.hcl`. Never run load tests against the cloud.
 
 ## Tech stack
@@ -157,6 +161,8 @@ docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e DEVICES=own g
 LAST_SEEN=heartbeat ./mvnw spring-boot:run   # step 9: write "last seen" on every pong (the break); default disconnect
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/last-seen.js   # step 9: 1000 users for a minute; count the writes in Postgres after stopping the app
 DEMO=true ./mvnw spring-boot:run   # the public web demo: limits per visitor (DemoLimits), rows older than a day deleted; default off
+npm --prefix web run dev   # the web demo's page on :5173, needs the app on :8080; Node 24, first time: npm --prefix web ci
+npm --prefix web test   # tests of the page; npm --prefix web run build also checks the types
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 
