@@ -22,6 +22,24 @@ jobs:
       # Testcontainers starts real Postgres and Redis in Docker (available on the runner).
       - run: ./mvnw -B test
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # Tests, type check and build of the web demo.
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   docker-image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
