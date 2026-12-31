@@ -86,8 +86,7 @@ export class Connection {
 
   goOffline() {
     this.wanted = false
-    this.disconnect()
-    this.change({ status: 'offline', reason: undefined, lastSeen: {} })
+    this.disconnect('offline')
   }
 
   /** The tab or the network came back: do not wait for the next try. */
@@ -129,8 +128,7 @@ export class Connection {
   // --- the socket ---
 
   private connect() {
-    this.disconnect()
-    this.change({ status: 'connecting', reason: undefined, lastSeen: {} })
+    this.disconnect('connecting')
     const socket = this.open(`${this.url}?userId=${encodeURIComponent(this.current.userId)}&clientId=web`)
     this.socket = socket
     this.heard()
@@ -141,10 +139,9 @@ export class Connection {
     }
     socket.onclose = (e) => {
       if (socket !== this.socket) return
-      this.disconnect()
       if (e.code === 1008) {
         this.wanted = false
-        this.change({ status: 'refused', reason: e.reason || 'the server said no', lastSeen: {} })
+        this.disconnect('refused', e.reason || 'the server said no')
       } else {
         this.connectLater()
       }
@@ -152,13 +149,13 @@ export class Connection {
   }
 
   private connectLater() {
-    this.change({ status: 'connecting', lastSeen: {} })
+    this.disconnect('connecting')
     const wait = RETRY_SECONDS[Math.min(this.tries++, RETRY_SECONDS.length - 1)]
     this.retryTimer = setTimeout(() => this.connect(), wait * 1000)
   }
 
   /** Forgets the socket. Whatever still waits for an answer will not get one. */
-  private disconnect() {
+  private disconnect(status: UserState['status'], reason?: string) {
     clearTimeout(this.retryTimer)
     clearTimeout(this.silenceTimer)
     const socket = this.socket
@@ -167,6 +164,7 @@ export class Connection {
     this.base = -1
     this.live = 0
     this.syncing = false
+    this.change({ status, reason, lastSeen: {} })
     const messages = this.waitingMessages.splice(0)
     const chats = this.waitingChats.splice(0)
     for (const key of messages) this.changeMessage(key, { state: 'failed', reason: NOT_CONNECTED })
@@ -176,10 +174,7 @@ export class Connection {
   private heard() {
     this.lastHeard = Date.now()
     clearTimeout(this.silenceTimer)
-    this.silenceTimer = setTimeout(() => {
-      this.disconnect()
-      this.connectLater()
-    }, SILENCE_MS)
+    this.silenceTimer = setTimeout(() => this.connectLater(), SILENCE_MS)
   }
 
   private tell(command: object) {

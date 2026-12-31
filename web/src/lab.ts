@@ -1,3 +1,4 @@
+import { runBot } from './bot'
 import { type Connection, otherIn } from './connection'
 import { cleanName, withNumber } from './names'
 
@@ -15,6 +16,7 @@ export class Lab {
   /** Goes up on every change, of a user too. For React. */
   version = 0
 
+  private stopBot = () => {}
   private listeners = new Set<() => void>()
   /** Pairs with a createChat on its way. */
   private creating = new Set<string>()
@@ -61,6 +63,7 @@ export class Lab {
     const everybody = this.everybody()
     this.users = []
     this.bot = null
+    this.stopBot()
     for (const c of everybody) c.goOffline()
     this.save()
     this.changed()
@@ -72,6 +75,7 @@ export class Lab {
 
   private startBot(userId: string) {
     this.bot = this.start(userId)
+    this.stopBot = runBot(this.bot)
   }
 
   private start(userId: string): Connection {

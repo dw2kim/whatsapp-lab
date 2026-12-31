@@ -129,6 +129,27 @@ test('one bot only; it chats with everybody, also with who comes later', async (
   expect(asked(bot)).toEqual([id(ana), id(bob)])
 })
 
+test('the bot answers, also after a refresh, and stops when everybody leaves', async () => {
+  const first = newLab()
+  synced(first.addUser('ana')!)
+  synced(first.addBot())
+  const lab = newLab()
+  const ana = lab.users[0]
+  const bot = lab.bot!
+  const socket = socketOf(bot)
+  const said = () => socket.sentOf('sendMessage')
+  const hi = (messageId: number) => ({ type: 'newMessage', chatId: 1, messageId, senderId: id(ana), body: 'hi', createdAt: '' })
+  socketOf(bot).says({ type: 'chatUpdate', chatId: 1, name: '', participants: [id(ana), id(bot)] })
+  synced(bot)
+  socketOf(bot).says(hi(1))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(said()).toHaveLength(1)
+  socketOf(bot).says(hi(2))
+  lab.leave()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(said()).toHaveLength(1)
+})
+
 test('waitingFor counts what an offline user has not got yet', async () => {
   const { lab, ana, bob, chatId } = await anaAndBob()
   const waiting = () => waitingFor(bob, lab.users.filter((u) => u !== bob))

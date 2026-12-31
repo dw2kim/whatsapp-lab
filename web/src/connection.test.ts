@@ -104,6 +104,15 @@ test('a lost connection fails the waiting message, and retry sends it again', ()
   expect(ana.state.messages.map((m) => m.state)).toEqual(['stored'])
 })
 
+test('nobody ever sees "online" without a connection', () => {
+  const ana = online()
+  ana.send(1, 'one')
+  const seen: string[] = []
+  ana.subscribe(() => seen.push(ana.state.status))
+  ana.goOffline()
+  expect(seen).not.toContain('online')
+})
+
 test('sending while not connected fails at once', () => {
   const ana = online()
   ana.goOffline()
