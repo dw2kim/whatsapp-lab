@@ -7,13 +7,17 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +27,8 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -215,6 +221,39 @@ class ChatServerTest {
                 HttpResponse.BodyHandlers.ofString());
         assertThat(res.statusCode()).isEqualTo(200);
         assertThat(json.readTree(res.body()).get("status").asString()).isEqualTo("UP");
+    }
+
+    /** The web demo's names: bob#4821 has to be sent as bob%234821, and Korean letters are encoded too. */
+    @Test
+    void idsAreDecoded() throws Exception {
+        TestClient ana = connect("n1-ana%234821");
+        TestClient min = connect("n1-%EB%AF%BC");
+        ana.send("{\"type\":\"createChat\",\"participants\":[\"n1-\uBBFC\"],\"name\":\"x\"}");
+        JsonNode update = min.next();
+        assertThat(update.get("type").asString()).isEqualTo("chatUpdate");
+        assertThat(update.get("participants").valueStream().map(JsonNode::asString))
+                .containsExactlyInAnyOrder("n1-ana#4821", "n1-\uBBFC");
+    }
+
+    /** Not an escape, not UTF-8, and a character Postgres cannot store. java.net.URI refuses %zz, so by hand. */
+    @ParameterizedTest
+    @ValueSource(strings = {"userId=%zz", "userId=a%00", "userId=n2-ana&clientId=%zz",
+            "userId=a%FF", "userId=a&other=%zz", "userId=a&userId=%zz"})
+    void brokenIdIsRefused(String query) throws Exception {
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(5_000);
+            socket.getOutputStream().write("""
+                    GET /ws?QUERY HTTP/1.1
+                    Host: localhost
+                    Connection: Upgrade
+                    Upgrade: websocket
+                    Sec-WebSocket-Version: 13
+                    Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+
+                    """.replace("QUERY", query).replace("\n", "\r\n").getBytes(StandardCharsets.US_ASCII));
+            var reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            assertThat(reader.readLine()).startsWith("HTTP/1.1 400");
+        }
     }
 
     /** Waits for "synced": the socket opens a moment before the server knows the client. */

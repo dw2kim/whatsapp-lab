@@ -12,6 +12,7 @@ work; WebSocket is simpler to try.)
 
 Connection: `GET /ws?userId=alice&clientId=phone` upgraded to a WebSocket. No login: the query
 parameters *are* the user and the device (lab only). Without `clientId` it is `main` (step 8).
+Ids are percent-encoded: `bob#1` is sent as `bob%231`.
 
 Every command is a JSON object with a `type`. Every command the server pushes gets an `ack`
 back from the client: that ack is what tells the server "delivered", not just "pushed".

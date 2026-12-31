@@ -36,9 +36,10 @@ The mapping from lab steps to these stages is in `docs/design/00-approach.md`.
 they were offline or their connection dropped (within 30 days).** Every step keeps this true,
 or demonstrably breaks it on purpose in a "break it" step. Exception: steps 2-3 knowingly
 lack the inbox (step 2 builds the naive server, step 3 measures the loss); step 4 restores
-the invariant. Duplicates are allowed (clients drop them by message id); order is best
-effort (server timestamp). PostgreSQL is the source of truth; anything in Redis is an
-optimization or short-lived state, never the record.
+the invariant. The public web demo (`DEMO=true`, off by default) is also an exception: it
+deletes everything older than a day, delivered or not. Duplicates are allowed (clients drop them by
+message id); order is best effort (server timestamp). PostgreSQL is the source of truth;
+anything in Redis is an optimization or short-lived state, never the record.
 
 ## How Daewon wants to work
 
@@ -155,6 +156,7 @@ java client/ChatClient.java alice/phone   # step 8: one of alice's devices (clie
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 -e DEVICES=own grafana/k6 run - < load/devices.js   # step 8: DEVICES=own (default) | shared (the break), does the laptop get what the phone got
 LAST_SEEN=heartbeat ./mvnw spring-boot:run   # step 9: write "last seen" on every pong (the break); default disconnect
 docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < load/last-seen.js   # step 9: 1000 users for a minute; count the writes in Postgres after stopping the app
+DEMO=true ./mvnw spring-boot:run   # the public web demo: limits per visitor (DemoLimits), rows older than a day deleted; default off
 terraform -chdir=infra/aws apply   # AWS (docs/deploy-aws.md); terraform -chdir=infra/aws destroy to stop the bill
 ```
 

@@ -137,8 +137,8 @@ class HeartbeatsTest {
         TestClient alice = connect("h7-alice").awaitSynced();
         alice.next();                                      // chatUpdate
 
-        redis.delete("seq:h7-bob");
         long missed = store.saveMessage("h7-alice", "main", chatId, "not counted, not pushed").messageId();
+        redis.delete("seq:h7-bob");                        // second: a ping right now makes bob sync, and he must find it
         for (int i = 0; i < 2; i++) {
             alice.send("{\"type\":\"sendMessage\",\"chatId\":" + chatId + ",\"body\":\"hi\"}");
         }

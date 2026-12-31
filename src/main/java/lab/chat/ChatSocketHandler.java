@@ -279,7 +279,7 @@ class ChatSocketHandler extends TextWebSocketHandler {
         return (String) session.getAttributes().get(CLIENT_ID);
     }
 
-    private static ConcurrentWebSocketSessionDecorator out(WebSocketSession session) {
+    static ConcurrentWebSocketSessionDecorator out(WebSocketSession session) {
         return (ConcurrentWebSocketSessionDecorator) session.getAttributes().get(OUT);
     }
 }
