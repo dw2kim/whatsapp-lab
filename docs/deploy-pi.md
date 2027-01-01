@@ -80,6 +80,15 @@ curl -s https://whatsapp-api.daewonstudio.com/actuator/health
 
 Expected: `{"groups":["liveness","readiness"],"status":"UP"}`.
 
+## Measured (Pi 5, 2027-01-01)
+
+| What | Result |
+| --- | --- |
+| App start | 8 s |
+| One message, from send to arrival, 10 times, through the private way in | 19-91 ms |
+| Memory after a few chats | app 209 MB, Postgres 59 MB, Redis 6 MB |
+| The other two labs during all this | no restart |
+
 ## Good to know
 
 - **No login.** `DEMO=true` sets the limits for strangers, and deletes everything older than a day:
