@@ -23,6 +23,8 @@ The source lists four. We build the first three; media is written down but not b
 - Talking to businesses.
 - Sign-up, login and profiles. Users are just an id in the lab.
 - Read receipts, typing indicators, reactions, message edit and delete.
+- Chat history on a new or refreshed client. Read receipts and history may come later, for the web demo
+  (`docs/decisions/0008-web-demo.md`).
 
 ## Non-functional ("the system should...")
 

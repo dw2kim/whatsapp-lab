@@ -34,6 +34,32 @@ What each step involves, 1-3 lines each: [`docs/steps/_overview.md`](docs/steps/
 
 Each step: one idea, short notes in `docs/steps/`, and three "what to understand" bullets.
 
+## Web demo
+
+A retro page in `web/` where you chat between two users of your own, or with a bot. Take one offline, write
+to them, bring them back: everything arrives. Why it is built this way:
+[ADR-0008](docs/decisions/0008-web-demo.md).
+
+![Two pixel-art phones. Bob is offline, and 3 messages wait in his inbox.](docs/web-demo.png)
+
+It needs Node 24. Terminal 1, in this folder (Postgres and Redis as in "Run the app"):
+
+```bash
+DEMO=true ./mvnw spring-boot:run
+```
+
+Terminal 2, in this folder. The first time only:
+
+```bash
+npm --prefix web ci
+```
+
+```bash
+npm --prefix web run dev
+```
+
+You should see `Local:   http://localhost:5173/`. Open that address.
+
 ## What is already here
 
 | Piece | Where |
@@ -44,8 +70,9 @@ Each step: one idea, short notes in `docs/steps/`, and three "what to understand
 | Step and decision templates | [`docs/steps/_template.md`](docs/steps/_template.md), [`docs/decisions/_template.md`](docs/decisions/_template.md) |
 | The chat server (`/ws` WebSocket, step 2), Postgres + Redis, Flyway, Testcontainers | `src/`, `compose.yaml` |
 | Terminal chat client (one Java file) | [`client/ChatClient.java`](client/ChatClient.java) |
+| Web demo (React) | [`web/`](web/) |
 | k6 smoke test | [`load/smoke.js`](load/smoke.js) |
-| Dockerfile, CI (tests + image + Terraform) | `Dockerfile`, `.github/workflows/ci.yml` |
+| Dockerfile, CI (tests + web + image + Terraform) | `Dockerfile`, `.github/workflows/ci.yml` |
 | Deploy: Render (free) and AWS (Terraform) | [`docs/deploy.md`](docs/deploy.md), [`docs/deploy-aws.md`](docs/deploy-aws.md) |
 
 ## Run the app
