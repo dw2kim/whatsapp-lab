@@ -25,7 +25,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?put DB_PASSWORD in .env}
       REDIS_URL: redis://redis:6379
       DEMO: "true"                   # public: limits per visitor, rows older than a day deleted
-      JAVA_TOOL_OPTIONS: -Xmx384m    # wins over MaxRAMPercentage in the Dockerfile
+      # -Xmx384m wins over MaxRAMPercentage in the Dockerfile. Out of memory: stop, so that Docker starts
+      # it again. Otherwise it can hang, and "restart" above never sees it.
+      JAVA_TOOL_OPTIONS: -Xmx384m -XX:+ExitOnOutOfMemoryError
     ports:
       - "127.0.0.1:8082:8080"        # only the Pi itself; the other labs have 8080 and 8081
     networks: [tunnel, data]

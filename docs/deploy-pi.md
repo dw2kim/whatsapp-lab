@@ -55,11 +55,14 @@ ssh "$PI" curl -s localhost:8082/actuator/health
 
 Expected, about 15 seconds after the start: `{"groups":["liveness","readiness"],"status":"UP"}`.
 
-To chat with it before it is public, open a private way in and leave it running (Terminal 1):
+To chat with it before it is public, open a private way in and leave it running (Terminal 1; set
+`PI` there too):
 
 ```bash
 ssh -N -L 8082:127.0.0.1:8082 "$PI"
 ```
+
+Terminal 2, repo root:
 
 ```bash
 java client/ChatClient.java alice ws://localhost:8082
@@ -102,6 +105,10 @@ Expected: `{"groups":["liveness","readiness"],"status":"UP"}`.
 - **Home power or internet down:** the page loads and says it is waking up the server.
 - **Redis** keeps one small counter per user who ever got a message (`seq:` keys). They are never deleted.
   If its 128 MB ever fill up: `docker compose restart redis` empties it, and nothing stored is lost.
+- **"The demo is full"** (50,000 messages and chats): it has room again after a day. At once:
+  `docker compose down -v`, then `docker compose up -d`. That deletes every chat.
+- **Out of memory:** one user may have all 50,000 messages waiting, and the server loads them in one
+  go. A few of those at once are too much for it. It then stops, and Docker starts it again.
 - **No backups.** Demo data only. No load tests against the Pi, Cloudflare or Vercel.
 
 ## Stop
