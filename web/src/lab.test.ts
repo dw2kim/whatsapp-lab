@@ -53,7 +53,7 @@ afterEach(() => vi.useRealTimers())
 test('a new user gets a number and goes online', () => {
   const lab = newLab()
   const ana = lab.addUser('  ana ')!
-  expect(id(ana)).toMatch(/^ana#\d{4}$/)
+  expect(id(ana)).toMatch(/^ana#\d{6}$/)
   expect(ana.state.status).toBe('connecting')
   expect(lab.users).toEqual([ana])
   expect(lab.addUser('  ')).toBeNull()
@@ -128,7 +128,7 @@ test('one bot only; it chats with everybody, also with who comes later', async (
   synced(ana)
   const bot = lab.addBot()
   expect(lab.addBot()).toBe(bot)
-  expect(id(bot)).toMatch(/^robo#\d{4}$/)
+  expect(id(bot)).toMatch(/^robo#\d{6}$/)
   synced(bot)
   expect(asked(bot)).toEqual([id(ana)])
   await created(bot, ana)
@@ -209,6 +209,11 @@ test('leave forgets everybody', () => {
   expect(lab.users).toEqual([])
   expect(lab.bot).toBeNull()
   expect(ana.state.status).toBe('offline')
+  expect(newLab().users).toEqual([])
+})
+
+test('users saved with an old 4-digit number are dropped', () => {
+  saved.set('whatsapp-lab', JSON.stringify({ users: ['ana#4821'], bot: null }))
   expect(newLab().users).toEqual([])
 })
 

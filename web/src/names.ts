@@ -1,7 +1,7 @@
 /** What a person sees as characters. The number is added after this. */
 export const MAX_NAME = 20
-/** The server takes 40 code points, "#4821" included. One emoji can be 7 of them. */
-const MAX_CODE_POINTS = 35
+/** The server takes 40 code points, "#482193" included. One emoji can be 7 of them. */
+const MAX_CODE_POINTS = 33
 
 /** Null: nothing left to show. */
 export function cleanName(input: string): string | null {
@@ -21,12 +21,12 @@ export function cleanName(input: string): string | null {
   return /[^\s\p{C}]/u.test(name) ? name : null
 }
 
-/** "ana" -> "ana#4821", so that two visitors called ana are two users. */
+/** "ana" -> "ana#482193", so that two visitors called ana are two users. */
 export function withNumber(name: string, random: () => number = Math.random): string {
-  return `${name}#${1000 + Math.floor(random() * 9000)}`
+  return `${name}#${100_000 + Math.floor(random() * 900_000)}`
 }
 
-/** "ana#4821" -> "ana", where there is no room or need for the number. */
+/** "ana#482193" -> "ana", where there is no room or need for the number. */
 export function shortName(userId: string): string {
   return userId.replace(/#\d+$/, '')
 }

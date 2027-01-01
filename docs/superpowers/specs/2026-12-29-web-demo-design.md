@@ -58,7 +58,7 @@ Daewon picked 1: the bot is only needed while somebody is looking.
          [ + ADD ANOTHER USER ]    [ CHAT WITH A BOT ]
 ```
 
-1. **Start:** one field, "What is your name?". The page adds a random number: `ana#4821`. Not the IP
+1. **Start:** one field, "What is your name?". The page adds a random number: `ana#482193`. Not the IP
    address: that is personal data, is shared by everyone on one Wi-Fi, and changes.
 2. **First phone**, with the big button "Add a second user" next to it, and the smaller "Chat with a bot".
 3. **Second user:** type a name, the phone appears, and a chat between the two is open.
