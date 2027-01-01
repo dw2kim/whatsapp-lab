@@ -101,7 +101,8 @@ Web demo (not a step): `web/` (React page) and `DemoLimits` / `DemoCleanup` are 
 new tab or window. Read status and chat history come later.
 
 Deploy (not a step): Render free plans (`render.yaml`, `docs/deploy.md`) or AWS with Terraform
-(`infra/aws/`, `docs/deploy-aws.md`). Same image and env vars (`DB_HOST`, `DB_PORT`,
+(`infra/aws/`, `docs/deploy-aws.md`). The web demo runs on a
+Raspberry Pi, its page on Vercel (`deploy/pi/`, `docs/deploy-pi.md`); never commit the Pi's address. Same image and env vars (`DB_HOST`, `DB_PORT`,
 `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `REDIS_URL`, `PORT`) with laptop defaults. CI runs tests,
 the web build, the image build and `terraform validate` on every PR; keep it green. Never commit Terraform
 state; do commit `.terraform.lock.hcl`. Never run load tests against the cloud.

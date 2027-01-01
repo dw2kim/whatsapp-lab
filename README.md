@@ -60,6 +60,8 @@ npm --prefix web run dev
 
 You should see `Local:   http://localhost:5173/`. Open that address.
 
+To put it online (Raspberry Pi and Vercel): [`docs/deploy-pi.md`](docs/deploy-pi.md).
+
 ## What is already here
 
 | Piece | Where |
@@ -74,6 +76,7 @@ You should see `Local:   http://localhost:5173/`. Open that address.
 | k6 smoke test | [`load/smoke.js`](load/smoke.js) |
 | Dockerfile, CI (tests + web + image + Terraform) | `Dockerfile`, `.github/workflows/ci.yml` |
 | Deploy: Render (free) and AWS (Terraform) | [`docs/deploy.md`](docs/deploy.md), [`docs/deploy-aws.md`](docs/deploy-aws.md) |
+| Deploy: the web demo, on a Raspberry Pi and Vercel | [`docs/deploy-pi.md`](docs/deploy-pi.md), `deploy/pi/` |
 
 ## Run the app
 

@@ -34,6 +34,20 @@ Who is "ana" when two visitors are called ana:
 | The IP address | Nothing to remember | Personal data, shared in one Wi-Fi, changes |
 | A login | Real protection | Out of scope for the lab |
 
+Where the server runs:
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **The Raspberry Pi 5 behind a Cloudflare Tunnel** | Always on, no end date, next to two other labs | Depends on home power and internet |
+| Render's free plan | Nothing to look after | Sleeps: the first visitor waits 1-3 minutes. Postgres is deleted after about 30 days |
+
+How the page on Vercel reaches it:
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Straight to the tunnel's address** | One hop less for a connection that stays open | The page must know the address (`web/.env.production`) |
+| Through Vercel, as the other labs do for HTTP | One address for everything | Every open WebSocket also hangs on Vercel |
+
 ## Decision
 
 The bold ones. The page is React in `web/`; one WebSocket per user, straight to the server.
