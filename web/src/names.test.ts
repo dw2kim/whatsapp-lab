@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cleanName, withNumber } from './names'
+import { cleanName, shortName, withNumber } from './names'
 
 const letters = (s: string) => [...s].length
 
@@ -35,4 +35,10 @@ test('cleanName drops what the server or encodeURIComponent cannot take', () => 
 test('withNumber adds 1000 to 9999', () => {
   expect(withNumber('ana', () => 0)).toBe('ana#1000')
   expect(withNumber('ana', () => 0.9999)).toBe('ana#9999')
+})
+
+test('shortName is the name without its number', () => {
+  expect(shortName('ana#4821')).toBe('ana')
+  expect(shortName('ana b 2#4821')).toBe('ana b 2')
+  expect(shortName('bob')).toBe('bob')                         // from the terminal client: no number
 })

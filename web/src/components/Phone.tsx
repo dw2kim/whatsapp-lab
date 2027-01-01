@@ -1,5 +1,6 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { type Connection, type Message, otherIn } from '../connection'
+import { shortName } from '../names'
 import { seen, time } from '../when'
 import { Avatar } from './Avatar'
 import { isComposing, sends } from './keys'
@@ -96,7 +97,7 @@ export function Phone({ user, botId, open, unread, hidden, takesFocus, onOpen }:
             <p>Waking up the server...</p>
           </div>
         ) : chat ? (
-          <Messages key={open} userId={userId} hidden={hidden} online={online}
+          <Messages key={open} userId={userId} botId={botId} hidden={hidden} online={online}
             messages={messages.filter((m) => m.chatId === chat.id)} onRetry={(key) => user.retry(key)} />
         ) : (
           <div className="notice">
@@ -115,8 +116,14 @@ export function Phone({ user, botId, open, unread, hidden, takesFocus, onOpen }:
   )
 }
 
-function Messages({ userId, messages, hidden, online, onRetry }:
-  { userId: string; messages: Message[]; hidden: boolean; online: boolean; onRetry: (key: string) => void }) {
+function Messages({ userId, botId, messages, hidden, online, onRetry }: {
+  userId: string
+  botId: string | undefined
+  messages: Message[]
+  hidden: boolean
+  online: boolean
+  onRetry: (key: string) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
   const last = messages[messages.length - 1]
@@ -145,17 +152,24 @@ function Messages({ userId, messages, hidden, online, onRetry }:
       {messages.length === 0 && <p className="nothing">Say hi!</p>}
       {messages.map((m) => (
         <div key={m.key} className={m.senderId === userId ? 'message mine' : 'message'}>
-          <p dir="auto"><span className="sr">{m.senderId === userId ? 'You: ' : `${m.senderId}: `}</span>{m.body}</p>
-          <div className="meta">
-            <span>{time(m.at)}</span>
-            {m.senderId === userId && m.state === 'stored' && <Tick />}
-            {m.state === 'sending' && <span>sending...</span>}
+          {/* Hidden from screen readers: the text below already starts with who wrote it. */}
+          <div className="from" aria-hidden="true">
+            <Avatar userId={m.senderId} bot={m.senderId === botId} size={24} />
+            <span className="name">{shortName(m.senderId)}</span>
           </div>
-          {m.state === 'failed' && (
-            <button className="failed" disabled={!online} onClick={() => onRetry(m.key)}>
-              not sent{m.reason && m.reason !== 'not connected' ? ` (${m.reason})` : ''} - try again
-            </button>
-          )}
+          <div className="bubble">
+            <p dir="auto"><span className="sr">{m.senderId === userId ? 'You: ' : `${m.senderId}: `}</span>{m.body}</p>
+            <div className="meta">
+              <span>{time(m.at)}</span>
+              {m.senderId === userId && m.state === 'stored' && <Tick />}
+              {m.state === 'sending' && <span>sending...</span>}
+            </div>
+            {m.state === 'failed' && (
+              <button className="failed" disabled={!online} onClick={() => onRetry(m.key)}>
+                not sent{m.reason && m.reason !== 'not connected' ? ` (${m.reason})` : ''} - try again
+              </button>
+            )}
+          </div>
         </div>
       ))}
     </div>

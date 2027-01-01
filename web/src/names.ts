@@ -25,3 +25,8 @@ export function cleanName(input: string): string | null {
 export function withNumber(name: string, random: () => number = Math.random): string {
   return `${name}#${1000 + Math.floor(random() * 9000)}`
 }
+
+/** "ana#4821" -> "ana", where there is no room or need for the number. */
+export function shortName(userId: string): string {
+  return userId.replace(/#\d+$/, '')
+}
