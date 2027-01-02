@@ -36,6 +36,8 @@ Each step: one idea, short notes in `docs/steps/`, and three "what to understand
 
 ## Web demo
 
+**Live: https://whatsapp-lab-web.vercel.app**
+
 A retro page in `web/` where you chat between two users of your own, or with a bot. Take one offline, write
 to them, bring them back: everything arrives. Why it is built this way:
 [ADR-0008](docs/decisions/0008-web-demo.md).

@@ -75,7 +75,7 @@ Expected: `connected as alice. Type a JSON command and press Enter.`, then `{"ty
 1. Cloudflare dashboard, tunnel `pi-labs`, Routes, Add route, Published application: subdomain
    `whatsapp-api`, domain `daewonstudio.com`, service URL `http://whatsapp:8080`. Saving it makes the
    server public at once.
-2. Vercel: import this repo with root directory `web`.
+2. Vercel: import this repo with root directory `web`. Live at https://whatsapp-lab-web.vercel.app
 
 ```bash
 curl -s https://whatsapp-api.daewonstudio.com/actuator/health
@@ -89,6 +89,9 @@ Expected: `{"groups":["liveness","readiness"],"status":"UP"}`.
 | --- | --- |
 | App start | 8 s |
 | One message, from send to arrival, 10 times, through the private way in | 19-91 ms |
+| The same through Cloudflare | 26-150 ms |
+| One connection through Cloudflare | still open after 190 s |
+| App restarted while the page was open | the page was back by itself after 17 s, and the waiting message arrived |
 | Memory after a few chats | app 209 MB, Postgres 59 MB, Redis 6 MB |
 | The other two labs during all this | no restart |
 
