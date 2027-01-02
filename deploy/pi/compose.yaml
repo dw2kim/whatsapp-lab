@@ -1,0 +1,74 @@
+# The web demo's server on a Raspberry Pi: app + Postgres + Redis. Guide: docs/deploy-pi.md
+# Lives on the Pi in ~/labs/whatsapp-lab, next to a .env file with DB_PASSWORD (never commit it).
+name: whatsapp-lab
+
+# The Pi also runs other things (chatgpt-lab, ticketmaster-lab), so every service has a limit.
+x-common: &common
+  restart: unless-stopped            # back after a crash or a reboot
+  security_opt: ["no-new-privileges:true"]
+  logging:                           # keep logs small: the disk is an SD card
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  # Not called "app": chatgpt-lab has an "app" on the shared tunnel network, and with two of them
+  # the tunnel would send visitors to either one.
+  whatsapp:
+    <<: *common
+    image: whatsapp-lab              # built on the laptop and copied over, not pulled
+    pull_policy: never
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      DB_HOST: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?put DB_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379
+      DEMO: "true"                   # public: limits per visitor, rows older than a day deleted
+      # -Xmx384m wins over MaxRAMPercentage in the Dockerfile. Out of memory: stop, so that Docker starts
+      # it again. Otherwise it can hang, and "restart" above never sees it.
+      JAVA_TOOL_OPTIONS: -Xmx384m -XX:+ExitOnOutOfMemoryError
+    ports:
+      - "127.0.0.1:8082:8080"        # only the Pi itself; the other labs have 8080 and 8081
+    networks: [tunnel, data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cpus: 2
+    mem_limit: 768m
+
+  postgres:
+    <<: *common
+    image: postgres:17
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?put DB_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lab", "-d", "lab"]
+      interval: 5s
+      retries: 20
+    networks: [data]
+    cpus: 1
+    mem_limit: 512m
+
+  redis:
+    <<: *common
+    image: redis:7
+    # Memory only, as on the laptop. When full it refuses writes, it never drops keys silently.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    networks: [data]
+    cpus: 0.5
+    mem_limit: 192m
+
+networks:
+  data:
+    internal: true                   # Postgres and Redis: no way in from outside, no way out
+  tunnel:                            # where chatgpt-lab's cloudflared runs: one tunnel for all labs
+    external: true
+    name: chatgpt-lab_default
+
+volumes:
+  postgres:

@@ -23,7 +23,7 @@ test('cleanName cuts to 20 and never splits an emoji', () => {
 test('with the number a name always fits the server limit of 40', () => {
   const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'      // one emoji, 7 code points
   const name = cleanName(family.repeat(20))!
-  expect(name).toBe(family.repeat(5))
+  expect(name).toBe(family.repeat(4))
   expect(letters(withNumber(name))).toBeLessThanOrEqual(40)
 })
 
@@ -32,13 +32,13 @@ test('cleanName drops what the server or encodeURIComponent cannot take', () => 
   expect(cleanName('a\uD83D')).toBe('a')                       // half an emoji
 })
 
-test('withNumber adds 1000 to 9999', () => {
-  expect(withNumber('ana', () => 0)).toBe('ana#1000')
-  expect(withNumber('ana', () => 0.9999)).toBe('ana#9999')
+test('withNumber adds 100000 to 999999', () => {
+  expect(withNumber('ana', () => 0)).toBe('ana#100000')
+  expect(withNumber('ana', () => 0.9999999)).toBe('ana#999999')
 })
 
 test('shortName is the name without its number', () => {
-  expect(shortName('ana#4821')).toBe('ana')
-  expect(shortName('ana b 2#4821')).toBe('ana b 2')
+  expect(shortName('ana#482193')).toBe('ana')
+  expect(shortName('ana b 2#482193')).toBe('ana b 2')
   expect(shortName('bob')).toBe('bob')                         // from the terminal client: no number
 })

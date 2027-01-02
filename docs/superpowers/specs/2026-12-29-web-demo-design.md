@@ -44,10 +44,10 @@ Daewon picked 1: the bot is only needed while somebody is looking.
 ## The page
 
 ```
-+--------- ana#4821 --------+  +--------- bob#1907 --------+
++-------- ana#482193 -------+  +-------- bob#190752 -------+
 | ONLINE       [go offline] |  | OFFLINE       [go online] |
 |---------------------------|  |---------------------------|
-| > bob#1907   seen 9:41    |  | > ana#4821   ONLINE       |
+| > bob#190752 seen 9:41    |  | > ana#482193 ONLINE       |
 |---------------------------|  |---------------------------|
 |              hi bob!  v   |  |                           |
 |       are you there?  v   |  |     zzz... offline        |
@@ -58,7 +58,7 @@ Daewon picked 1: the bot is only needed while somebody is looking.
          [ + ADD ANOTHER USER ]    [ CHAT WITH A BOT ]
 ```
 
-1. **Start:** one field, "What is your name?". The page adds a random number: `ana#4821`. Not the IP
+1. **Start:** one field, "What is your name?". The page adds a random number: `ana#482193`. Not the IP
    address: that is personal data, is shared by everyone on one Wi-Fi, and changes.
 2. **First phone**, with the big button "Add a second user" next to it, and the smaller "Chat with a bot".
 3. **Second user:** type a name, the phone appears, and a chat between the two is open.
@@ -82,14 +82,14 @@ SUCCESS is marked "not sent", with a button to send it again.
   `client/ChatClient.java`. It drops duplicates by message id, and sends `sync` when its count is behind.
 - **Online status:** the server does not push it, so the page asks `getLastSeen` every 5 s for each
   chat in the list (3 at most).
-- **The bot** is one more WebSocket with its own name (`robo#7302`), new for each visitor. It has scripted
+- **The bot** is one more WebSocket with its own name (`robo#730264`), new for each visitor. It has scripted
   lines, no AI. After a few messages it says "brb" and goes offline for 10 s, then says how many
   messages were waiting.
 - **Users survive a refresh** (kept in the tab's `sessionStorage`).
 
 ## Server changes
 
-1. **Decode ids.** `bob#4821` is sent as `bob%234821`, and the server keeps it like that today. Fixing it
+1. **Decode ids.** `bob#190752` is sent as `bob%23190752`, and the server keeps it like that today. Fixing it
    also makes names in any language work.
 2. **`DEMO=true`**, off by default, so the steps and load tests do not change. Anybody can reach the
    public server, so with it on:
@@ -108,7 +108,7 @@ Why one day and not 30: a visitor's name lives only in the browser tab, so nobod
 messages. A full demo also has room again after a day. The disk is not the reason: 50,000 messages, all
 undelivered in the biggest chats, take about 300 MB.
 
-Known limit: the number in the name is not a password. Whoever knows `bob#4821` can connect as him. The page
+Known limit: the number in the name is not a password. Whoever knows `bob#190752` can connect as him. The page
 says: do not write anything private.
 
 ## Tests

@@ -126,7 +126,7 @@ export class Lab {
   private load(): { users: string[]; bot: string | null } {
     try {
       const saved = JSON.parse(this.options.storage?.getItem(STORAGE_KEY) ?? '{}')
-      const good = (id: unknown): id is string => typeof id === 'string' && /^[^#]+#\d{4}$/.test(id)
+      const good = (id: unknown): id is string => typeof id === 'string' && /^[^#]+#\d{6}$/.test(id)
       return {
         users: Array.isArray(saved.users) ? saved.users.filter(good).slice(0, MAX_USERS) : [],
         bot: good(saved.bot) ? saved.bot : null,
